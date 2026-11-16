@@ -1,0 +1,103 @@
+# MediRemind
+
+**Medicine reminders for elderly patients, with alerts to family when a dose is missed.**
+CSE 464 Mobile App Development project, East Delta University, Fall 2026.
+
+> Screenshot / GIF banner goes here once the UI is running.
+> Release APK: _link added at Week 11 (GitHub Releases)._
+
+## Team
+
+| Member | ID | Role | GitHub |
+| --- | --- | --- | --- |
+| Mahbubul Alam | 223011012 | Team Lead, Backend, AI features | [@Deadfish54](https://github.com/Deadfish54) |
+| Rajashree Rudra | 223014712 | UI/UX, Frontend, State management + QA | _add link_ |
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Framework | Flutter 3.x, Dart 3.x, Material Design 3 |
+| State management | Riverpod 2.x (`flutter_riverpod`) |
+| Navigation | go_router |
+| Backend | Firebase Auth, Cloud Firestore (Storage, FCM, Cloud Functions added later) |
+| Testing | flutter_test (unit + widget), integration_test (later) |
+
+## Getting started
+
+**Prerequisites:** Flutter 3.24+ (`flutter --version`), Android Studio (with an emulator) or an Android phone.
+
+```bash
+# 1. Clone and switch to the dev branch
+git clone https://github.com/Deadfish54/mediremind.git
+cd mediremind
+git checkout dev
+
+# 2. Add the two Firebase config files (shared privately by the team lead, never committed):
+#    lib/firebase_options.dart
+#    android/app/google-services.json
+
+# 3. Install packages and run
+flutter pub get
+flutter run
+```
+
+Firebase project: `mediremind-1f7fa` (Auth: Email/Password, Firestore in asia-south1). Security rules live in `firestore.rules` and are published in the console.
+
+### Run tests
+
+```bash
+flutter test
+```
+
+## Features
+
+| Status | Feature |
+| --- | --- |
+| ✅ | Email/password sign-up with Patient/Caregiver role, login, password reset, session persistence |
+| ✅ | Today screen with dose cards, Taken/Skip, missed-dose label, loading/error/empty states |
+| ✅ | Data models, schedule/adherence/refill logic, Firestore + Storage security rules |
+| ✅ | Add Medicine as a 4-step guided form (type tiles, Morning/Afternoon/Night presets, duration, stock) |
+| ✅ | Scan to add: photo of the box → ML Kit on-device OCR → name, strength and type filled in |
+| ✅ | Elder-friendly redesign: teal theme, progress ring, time-of-day sections, "Medi" animated mascot |
+| ⏳ | Local reminders with Bangla TTS, offline cache with Hive (Week 6–7) |
+| ⏳ | QR pairing, caregiver dashboard, FCM missed-dose alerts (Week 4–5, 8) |
+| ⏳ | Gemini medicine explainer via Cloud Function (Week 9–10) |
+
+## Architecture
+
+Feature-first folders; each feature splits into `domain` (pure models and logic), `data` (Firebase repositories) and `presentation` (widgets). UI reads state only through Riverpod providers, so repositories can be swapped for fakes in tests.
+
+```
+lib/
+├── main.dart                     Firebase init + ProviderScope
+├── app.dart                      MaterialApp.router, light/dark theme
+├── core/
+│   ├── router/app_router.dart    go_router + auth redirect
+│   ├── theme/app_theme.dart      M3 theme, large text, 48dp+ buttons
+│   ├── utils/validators.dart     form validation
+│   └── widgets/                  Loading / Error / Empty views, MediBuddy mascot
+└── features/
+    ├── auth/                     AppUser model, AuthRepository, login/register/reset screens
+    ├── medications/              Medication, DoseLog, ScheduleLogic, repository, Today + Add Medicine
+    └── scan/                     ML Kit text scanner + MedicineTextParser (box text → name/strength/type)
+test/
+├── unit/                         schedule logic, JSON models, validators, medicine text parser
+└── widget/                       DoseCard, EmptyView, LoginScreen, AddMedicineScreen, MediBuddy
+```
+
+## Git workflow
+
+- `main` — release-ready only, merged from `dev` by Pull Request
+- `dev` — integration branch
+- `feature/<name>`, `fix/<name>` — one branch per task, PR into `dev`, reviewed by the other member
+- Commit messages: `feat:`, `fix:`, `docs:`, `style:`, `test:`, `refactor:`
+
+## Known issues / next steps
+
+- Google Sign-In not wired up yet (planned with Week 4–5 auth work).
+- Today screen generates doses from the schedule; reminders do not fire yet.
+
+## Credits
+
+Open-source packages are listed in `pubspec.yaml`; licences will be listed in the final report.
