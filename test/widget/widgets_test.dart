@@ -36,7 +36,8 @@ void main() {
         onTaken: () => tapped = true,
       )));
 
-      expect(find.text('Napa 500 mg'), findsOneWidget);
+      expect(find.text('Napa'), findsOneWidget);
+      expect(find.text('500 mg · 1 tablet'), findsOneWidget);
       await tester.tap(find.byKey(const Key('dose_taken_button')));
       expect(tapped, isTrue);
     });

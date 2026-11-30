@@ -63,41 +63,55 @@ class DoseCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${medication.name} ${medication.strength}'.trim(),
+                    medication.name,
                     style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
                       decoration: skipped ? TextDecoration.lineThrough : null,
                       color: skipped ? scheme.onSurfaceVariant : null,
                     ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 6),
-                  Row(
+                  const SizedBox(height: 2),
+                  Text(
+                    _detail(medication),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Icon(Icons.schedule_rounded, size: 18, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: 4),
-                      Text(
-                        time,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.schedule_rounded, size: 18, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: 4),
+                          Text(
+                            time,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurface,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
+                      if (missed || taken || skipped)
+                        _StatusPill(
+                          label: missed
+                              ? 'Missed'
+                              : taken
+                                  ? (log.takenAt != null
+                                      ? 'Taken at ${DateFormat.jm().format(log.takenAt!)}'
+                                      : 'Taken')
+                                  : 'Skipped',
+                          color: accent,
+                        ),
                     ],
                   ),
-                  if (missed || taken || skipped) ...[
-                    const SizedBox(height: 8),
-                    _StatusPill(
-                      label: missed
-                          ? 'Missed'
-                          : taken
-                              ? (log.takenAt != null
-                                  ? 'Taken at ${DateFormat.jm().format(log.takenAt!)}'
-                                  : 'Taken')
-                              : 'Skipped',
-                      color: accent,
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -130,6 +144,20 @@ class DoseCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "500 mg · 1 tablet": strength plus how much to take each time.
+String _detail(Medication m) {
+  final n = m.unitsPerDose;
+  final unit = switch (m.form) {
+    MedicineForm.tablet => n == 1 ? 'tablet' : 'tablets',
+    MedicineForm.capsule => n == 1 ? 'capsule' : 'capsules',
+    MedicineForm.injection => n == 1 ? 'injection' : 'injections',
+    MedicineForm.syrup || MedicineForm.drops || MedicineForm.other => n == 1 ? 'dose' : 'doses',
+  };
+  final amount = '$n $unit';
+  final strength = m.strength.trim();
+  return strength.isEmpty ? amount : '$strength · $amount';
 }
 
 class _MedicineAvatar extends StatelessWidget {

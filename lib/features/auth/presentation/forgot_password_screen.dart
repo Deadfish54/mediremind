@@ -70,7 +70,12 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
             const SizedBox(height: 24),
             FilledButton(
               onPressed: status.isLoading ? null : _submit,
-              child: const Text('Send reset link'),
+              child: status.isLoading
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                    )
+                  : const Text('Send reset link'),
             ),
           ],
         ),

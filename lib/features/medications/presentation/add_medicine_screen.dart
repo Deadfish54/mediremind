@@ -549,9 +549,10 @@ class _StepCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Container(
+    // Shadow on a DecoratedBox, surface on a Material, so list tiles inside
+    // (the "no end date" switch) can paint their ink on the card.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : Colors.white,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
@@ -561,43 +562,49 @@ class _StepCard extends StatelessWidget {
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+      child: Material(
+        color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
-                child: Text(
-                  '$step',
-                  style: TextStyle(
-                    color: scheme.onPrimary,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 17,
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+                    child: Text(
+                      '$step',
+                      style: TextStyle(
+                        color: scheme.onPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 17,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+                ],
+              ),
+              if (hint != null) ...[
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 48),
+                  child: Text(
+                    hint!,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+              ],
+              const SizedBox(height: 20),
+              ...children,
             ],
           ),
-          if (hint != null) ...[
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.only(left: 48),
-              child: Text(
-                hint!,
-                style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          ...children,
-        ],
+        ),
       ),
     );
   }

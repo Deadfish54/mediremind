@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/medi_buddy.dart';
@@ -19,88 +20,91 @@ class AuthScaffold extends StatelessWidget {
     final scheme = theme.colorScheme;
     final canPop = Navigator.of(context).canPop();
 
-    return Scaffold(
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            // Hero header.
-            Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                gradient: brandGradient(scheme),
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
-              ),
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 72),
-                  child: Column(
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: canPop
-                            ? IconButton(
-                                tooltip: 'Back',
-                                color: Colors.white,
-                                icon: const Icon(Icons.arrow_back_rounded),
-                                onPressed: () => Navigator.of(context).pop(),
-                              )
-                            : const SizedBox(height: 48),
-                      ),
-                      const _LogoBadge(),
-                      const SizedBox(height: 16),
-                      Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineMedium?.copyWith(color: Colors.white),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          subtitle!,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyLarge?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.85),
-                          ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: AppTheme.onBrandOverlay, // white status-bar icons over the teal header
+      child: Scaffold(
+        body: SingleChildScrollView(
+          child: Column(
+            children: [
+              // Hero header.
+              Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  gradient: brandGradient(scheme),
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
+                ),
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 72),
+                    child: Column(
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: canPop
+                              ? IconButton(
+                                  tooltip: 'Back',
+                                  color: Colors.white,
+                                  icon: const Icon(Icons.arrow_back_rounded),
+                                  onPressed: () => Navigator.of(context).pop(),
+                                )
+                              : const SizedBox(height: 48),
                         ),
+                        const _LogoBadge(),
+                        const SizedBox(height: 16),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.headlineMedium?.copyWith(color: Colors.white),
+                        ),
+                        if (subtitle != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            subtitle!,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.85),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            // Form card, pulled up over the header.
-            Transform.translate(
-              offset: const Offset(0, -44),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: scheme.brightness == Brightness.dark
-                            ? scheme.surfaceContainerHigh
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(28),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            blurRadius: 30,
-                            offset: const Offset(0, 12),
-                          ),
-                        ],
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
-                        child: child,
+              // Form card, pulled up over the header.
+              Transform.translate(
+                offset: const Offset(0, -44),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: scheme.brightness == Brightness.dark
+                              ? scheme.surfaceContainerHigh
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(28),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.08),
+                              blurRadius: 30,
+                              offset: const Offset(0, 12),
+                            ),
+                          ],
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
+                          child: child,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

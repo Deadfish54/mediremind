@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,17 +17,42 @@ import '../domain/schedule_logic.dart';
 import '../medication_providers.dart';
 import 'widgets/dose_card.dart';
 
-class TodayScreen extends ConsumerWidget {
+class TodayScreen extends ConsumerStatefulWidget {
   const TodayScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends ConsumerState<TodayScreen> {
+  final _scroll = ScrollController();
+
+  /// True once the teal header has scrolled out from under the status bar.
+  final _scrolled = ValueNotifier(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() => _scrolled.value = _scroll.offset > 140);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _scrolled.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final dosesAsync = ref.watch(todayDosesProvider);
     final user = ref.watch(authStateProvider).valueOrNull;
     final uid = user?.uid;
     final firstName = (user?.displayName ?? '').trim().split(' ').first;
+    final scheme = Theme.of(context).colorScheme;
+    final topInset = MediaQuery.paddingOf(context).top;
 
-    return Scaffold(
+    final scaffold = Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.push(AppRoutes.addMedicine),
         icon: const Icon(Icons.add_rounded),
@@ -34,10 +60,14 @@ class TodayScreen extends ConsumerWidget {
       ),
       body: dosesAsync.when(
         loading: () => const LoadingView(),
-        error: (e, _) => ErrorView(
-          message: 'Could not load your medicines.\n$e',
-          onRetry: () => ref.invalidate(medicationsProvider),
-        ),
+        error: (e, st) {
+          debugPrint('Today: failed to load medicines: $e\n$st');
+          return ErrorView(
+            message: 'We could not load your medicines. '
+                'Check your internet connection and try again.',
+            onRetry: () => ref.invalidate(medicationsProvider),
+          );
+        },
         data: (doses) {
           final now = DateTime.now();
           final repo = ref.read(medicationRepositoryProvider);
@@ -64,7 +94,8 @@ class TodayScreen extends ConsumerWidget {
             builder: (context, constraints) {
               // Centre the content at 720dp on tablets / landscape.
               final side = math.max(16.0, (constraints.maxWidth - 720) / 2);
-              return CustomScrollView(
+              final scrollView = CustomScrollView(
+                controller: _scroll,
                 slivers: [
                   SliverToBoxAdapter(
                     child: _TodayHeader(
@@ -72,7 +103,7 @@ class TodayScreen extends ConsumerWidget {
                       doses: doses,
                       now: now,
                       horizontalPadding: side,
-                      onSignOut: () => ref.read(authRepositoryProvider).signOut(),
+                      onAccount: () => _showAccountSheet(context, ref, user),
                     ),
                   ),
                   if (doses.isEmpty)
@@ -118,12 +149,172 @@ class TodayScreen extends ConsumerWidget {
                   const SliverToBoxAdapter(child: SizedBox(height: 110)),
                 ],
               );
+
+              // Once the header scrolls away, a solid strip keeps the
+              // status bar readable over the cards.
+              return Stack(
+                children: [
+                  scrollView,
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: topInset,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _scrolled,
+                      builder: (context, scrolled, _) => IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: scrolled ? 1 : 0,
+                          duration: const Duration(milliseconds: 200),
+                          child: ColoredBox(color: scheme.surface),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
             },
           );
         },
       ),
     );
+
+    // White status-bar icons over the teal header, dark ones otherwise.
+    return ValueListenableBuilder<bool>(
+      valueListenable: _scrolled,
+      builder: (context, scrolled, child) {
+        final overBrand = dosesAsync.hasValue && !scrolled;
+        final appBarStyle = Theme.of(context).appBarTheme.systemOverlayStyle!;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overBrand ? AppTheme.onBrandOverlay : appBarStyle,
+          child: child!,
+        );
+      },
+      child: scaffold,
+    );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Account sheet: who is signed in, about, and sign out (with confirmation).
+// ---------------------------------------------------------------------------
+
+String _initials(String? name, String? email) {
+  final words = (name ?? '').trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isNotEmpty) {
+    return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
+  }
+  final e = (email ?? '').trim();
+  return e.isEmpty ? '?' : e.characters.first.toUpperCase();
+}
+
+Future<void> _showAccountSheet(BuildContext context, WidgetRef ref, User? user) {
+  return showModalBottomSheet<void>(
+    context: context,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      final scheme = theme.colorScheme;
+      final name = (user?.displayName ?? '').trim();
+      final email = user?.email ?? '';
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 30,
+                    backgroundColor: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    child: Text(
+                      _initials(name, email),
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name.isEmpty ? 'Your account' : name,
+                          style: theme.textTheme.titleLarge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (email.isNotEmpty)
+                          Text(
+                            email,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.info_outline_rounded, color: scheme.onSurfaceVariant),
+                title: const Text('About MediRemind'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showAboutDialog(
+                    context: context,
+                    applicationName: 'MediRemind',
+                    applicationIcon: const MediBuddy(size: 56),
+                    applicationLegalese: 'Medicine reminders for elderly patients and '
+                        'their families.\nCSE 464, East Delta University.',
+                  );
+                },
+              ),
+              ListTile(
+                key: const Key('sign_out'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.logout_rounded, color: scheme.error),
+                title: Text('Sign out', style: TextStyle(color: scheme.error)),
+                onTap: () async {
+                  final confirmed = await showDialog<bool>(
+                    context: sheetContext,
+                    builder: (dialogContext) => AlertDialog(
+                      icon: Icon(Icons.logout_rounded, color: scheme.error),
+                      title: const Text('Sign out?'),
+                      content: const Text(
+                        'You will need your email and password to sign back in.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext, false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(foregroundColor: scheme.error),
+                          onPressed: () => Navigator.pop(dialogContext, true),
+                          child: const Text('Sign out'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed != true) return;
+                  if (sheetContext.mounted) Navigator.pop(sheetContext);
+                  await ref.read(authRepositoryProvider).signOut();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -136,14 +327,14 @@ class _TodayHeader extends StatelessWidget {
     required this.doses,
     required this.now,
     required this.horizontalPadding,
-    required this.onSignOut,
+    required this.onAccount,
   });
 
   final String firstName;
   final List<TodayDose> doses;
   final DateTime now;
   final double horizontalPadding;
-  final VoidCallback onSignOut;
+  final VoidCallback onAccount;
 
   String get _greeting {
     final h = now.hour;
@@ -229,14 +420,38 @@ class _TodayHeader extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Sign out',
-                    onPressed: onSignOut,
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.15),
-                      foregroundColor: Colors.white,
+                  Semantics(
+                    button: true,
+                    label: 'Account',
+                    excludeSemantics: true,
+                    child: Tooltip(
+                      message: 'Account',
+                      child: InkWell(
+                        key: const Key('account_button'),
+                        onTap: onAccount,
+                        customBorder: const CircleBorder(),
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.18),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.45), width: 1.5),
+                          ),
+                          child: firstName.isEmpty
+                              ? const Icon(Icons.person_rounded, color: Colors.white)
+                              : Text(
+                                  firstName.characters.first.toUpperCase(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.logout_rounded),
                   ),
                 ],
               ),
