@@ -60,6 +60,9 @@ flutter test
 | ✅ | Add Medicine as a 4-step guided form (type tiles, Morning/Afternoon/Night presets, duration, stock) |
 | ✅ | Scan to add: photo of the box → ML Kit on-device OCR → name, strength and type filled in |
 | ✅ | Elder-friendly redesign: teal theme, progress ring, time-of-day sections, "Medi" animated mascot |
+| ✅ | Brand polish: app icon, splash screen, Plus Jakarta Sans, wave header and backdrop, account menu |
+| ✅ | Undo after Taken/Skip, refill warnings, medicine details with "Stop this medicine" |
+| ✅ | Offline-safe dose logging, live clock (missed/next update, midnight rollover), large-text layout |
 | ⏳ | Local reminders with Bangla TTS, offline cache with Hive (Week 6–7) |
 | ⏳ | QR pairing, caregiver dashboard, FCM missed-dose alerts (Week 4–5, 8) |
 | ⏳ | Gemini medicine explainer via Cloud Function (Week 9–10) |

@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_backdrop.dart';
 import '../../../core/widgets/medi_buddy.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/auth_providers.dart';
@@ -16,6 +17,7 @@ import '../domain/dose_log.dart';
 import '../domain/schedule_logic.dart';
 import '../medication_providers.dart';
 import 'widgets/dose_card.dart';
+import 'widgets/medicine_sheet.dart';
 
 class TodayScreen extends ConsumerStatefulWidget {
   const TodayScreen({super.key});
@@ -43,23 +45,56 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     super.dispose();
   }
 
+  /// Confirms a dose action at once, with Undo. Firestore applies writes to
+  /// its local cache immediately and syncs later (offline too), so we do not
+  /// wait for the server; we only speak up if the write actually fails.
+  void _confirm(String message, Future<void> write, Future<void> Function() undo) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 6),
+        persist: false, // auto-dismiss even though it has an action
+        action: SnackBarAction(label: 'Undo', onPressed: () => _guard(messenger, undo())),
+      ));
+    _guard(messenger, write);
+  }
+
+  void _guard(ScaffoldMessengerState messenger, Future<void> write) {
+    write.catchError((Object e, StackTrace st) {
+      debugPrint('Today: saving a dose failed: $e\n$st');
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Could not save that. Please try again.')));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final dosesAsync = ref.watch(todayDosesProvider);
+    final now = ref.watch(nowProvider); // ticks, so "missed" and "next" stay current
     final user = ref.watch(authStateProvider).valueOrNull;
     final uid = user?.uid;
     final firstName = (user?.displayName ?? '').trim().split(' ').first;
     final scheme = Theme.of(context).colorScheme;
     final topInset = MediaQuery.paddingOf(context).top;
 
+    // The empty state has its own big "Add a medicine" button, so the FAB
+    // only appears once there is a list to add to.
+    final hasDoses = dosesAsync.valueOrNull?.isNotEmpty ?? false;
+
     final scaffold = Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push(AppRoutes.addMedicine),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add medicine'),
-      ),
+      backgroundColor: Colors.transparent, // AppBackdrop paints the page
+      floatingActionButton: hasDoses
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push(AppRoutes.addMedicine),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add medicine'),
+            )
+          : null,
       body: dosesAsync.when(
-        loading: () => const LoadingView(),
+        loading: () => const _TodaySkeleton(),
         error: (e, st) {
           debugPrint('Today: failed to load medicines: $e\n$st');
           return ErrorView(
@@ -69,23 +104,24 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           );
         },
         data: (doses) {
-          final now = DateTime.now();
           final repo = ref.read(medicationRepositoryProvider);
 
-          Future<void> markTaken(TodayDose d) async {
-            if (uid == null) return;
+          void markTaken(String uid, TodayDose d) {
             HapticFeedback.mediumImpact();
-            final messenger = ScaffoldMessenger.of(context);
-            try {
-              await repo.markTaken(uid, d.log, d.medication);
-              messenger.showSnackBar(SnackBar(
-                content: Text('${d.medication.name} marked as taken'),
-              ));
-            } catch (_) {
-              messenger.showSnackBar(const SnackBar(
-                content: Text('Could not save. Check your internet and try again.'),
-              ));
-            }
+            _confirm(
+              '${d.medication.name} marked as taken',
+              repo.markTaken(uid, d.log, d.medication),
+              () => repo.undoDose(uid, d.log, d.medication, restoreStock: true),
+            );
+          }
+
+          void markSkipped(String uid, TodayDose d) {
+            HapticFeedback.selectionClick();
+            _confirm(
+              '${d.medication.name} skipped',
+              repo.markSkipped(uid, d.log),
+              () => repo.undoDose(uid, d.log, d.medication, restoreStock: false),
+            );
           }
 
           final groups = _groupByPartOfDay(doses);
@@ -139,8 +175,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                               medication: d.medication,
                               log: d.log,
                               isMissed: ScheduleLogic.isMissed(d.log, now),
-                              onTaken: uid == null ? null : () => markTaken(d),
-                              onSkip: uid == null ? null : () => repo.markSkipped(uid, d.log),
+                              onTaken: uid == null ? null : () => markTaken(uid, d),
+                              onSkip: uid == null ? null : () => markSkipped(uid, d),
+                              onOpen: () => showMedicineSheet(context, ref, uid, d.medication),
                             );
                           },
                         ),
@@ -183,14 +220,15 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     return ValueListenableBuilder<bool>(
       valueListenable: _scrolled,
       builder: (context, scrolled, child) {
-        final overBrand = dosesAsync.hasValue && !scrolled;
+        // Loading shows a teal skeleton header too; only the error view is plain.
+        final overBrand = !dosesAsync.hasError && !scrolled;
         final appBarStyle = Theme.of(context).appBarTheme.systemOverlayStyle!;
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: overBrand ? AppTheme.onBrandOverlay : appBarStyle,
           child: child!,
         );
       },
-      child: scaffold,
+      child: AppBackdrop(child: scaffold),
     );
   }
 }
@@ -346,7 +384,6 @@ class _TodayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final total = doses.length;
     final taken = doses.where((d) => d.log.status == DoseStatus.taken).length;
     final progress = total == 0 ? 0.0 : taken / total;
@@ -387,15 +424,11 @@ class _TodayHeader extends StatelessWidget {
           : '$missedCount missed — take them if your doctor allows.';
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: brandGradient(scheme),
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
-      ),
+    return BrandHeaderBackground(
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding + 4, 12, horizontalPadding, 24),
+          padding: EdgeInsets.fromLTRB(horizontalPadding + 4, 12, horizontalPadding, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -605,6 +638,137 @@ class _SectionHeader extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Loading skeleton: the shape of the screen, gently pulsing, instead of a
+// bare spinner. Holds still when the system asks to reduce motion.
+// ---------------------------------------------------------------------------
+
+class _TodaySkeleton extends StatefulWidget {
+  const _TodaySkeleton();
+
+  @override
+  State<_TodaySkeleton> createState() => _TodaySkeletonState();
+}
+
+class _TodaySkeletonState extends State<_TodaySkeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+    lowerBound: 0.45,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduceMotion) {
+      _pulse.stop();
+      _pulse.value = 0.8;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final block = scheme.onSurface.withValues(alpha: 0.08);
+    final onBrand = Colors.white.withValues(alpha: 0.22);
+
+    Widget bar(double width, double height, Color color) => Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(height / 2)),
+        );
+
+    Widget card() => Container(
+          height: 104,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color,
+            borderRadius: BorderRadius.circular(AppTheme.radius),
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(color: block, borderRadius: BorderRadius.circular(16)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [bar(140, 16, block), const SizedBox(height: 10), bar(90, 12, block)],
+                ),
+              ),
+              bar(96, 44, block),
+            ],
+          ),
+        );
+
+    return Semantics(
+      label: 'Loading your medicines',
+      child: FadeTransition(
+        opacity: _pulse,
+        child: ListView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            BrandHeaderBackground(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      bar(150, 14, onBrand),
+                      const SizedBox(height: 12),
+                      bar(230, 24, onBrand),
+                      const SizedBox(height: 24),
+                      Container(
+                        height: 112,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  bar(120, 20, block),
+                  const SizedBox(height: 14),
+                  card(),
+                  const SizedBox(height: 12),
+                  card(),
+                  const SizedBox(height: 12),
+                  card(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

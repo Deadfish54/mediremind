@@ -57,6 +57,34 @@ void main() {
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
     });
 
+    testWidgets('warns when stock is running low', (tester) async {
+      // napa has no stock set (0), so it is out of stock.
+      await tester.pumpWidget(wrap(DoseCard(medication: napa, log: pending, isMissed: false)));
+      expect(find.byKey(const Key('refill_warning')), findsOneWidget);
+      expect(find.text('Out of stock'), findsOneWidget);
+    });
+
+    testWidgets('no refill warning with enough stock', (tester) async {
+      await tester.pumpWidget(wrap(DoseCard(
+        medication: napa.copyWith(stockCount: 30),
+        log: pending,
+        isMissed: false,
+      )));
+      expect(find.byKey(const Key('refill_warning')), findsNothing);
+    });
+
+    testWidgets('tapping the card opens details', (tester) async {
+      var opened = false;
+      await tester.pumpWidget(wrap(DoseCard(
+        medication: napa,
+        log: pending,
+        isMissed: false,
+        onOpen: () => opened = true,
+      )));
+      await tester.tap(find.text('Napa'));
+      expect(opened, isTrue);
+    });
+
     testWidgets('Taken button meets the 48dp tap target', (tester) async {
       await tester.pumpWidget(wrap(DoseCard(medication: napa, log: pending, isMissed: false)));
       final size = tester.getSize(find.byKey(const Key('dose_taken_button')));

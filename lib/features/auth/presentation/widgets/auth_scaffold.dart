@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/brand_backdrop.dart';
 import '../../../../core/widgets/medi_buddy.dart';
 
 /// Shared layout for login / register / reset:
@@ -16,94 +17,109 @@ class AuthScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final canPop = Navigator.of(context).canPop();
+    final scheme = Theme.of(context).colorScheme;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: AppTheme.onBrandOverlay, // white status-bar icons over the teal header
-      child: Scaffold(
-        body: SingleChildScrollView(
-          child: Column(
-            children: [
-              // Hero header.
-              Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  gradient: brandGradient(scheme),
-                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(36)),
-                ),
-                child: SafeArea(
-                  bottom: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 72),
-                    child: Column(
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: canPop
-                              ? IconButton(
-                                  tooltip: 'Back',
-                                  color: Colors.white,
-                                  icon: const Icon(Icons.arrow_back_rounded),
-                                  onPressed: () => Navigator.of(context).pop(),
-                                )
-                              : const SizedBox(height: 48),
-                        ),
-                        const _LogoBadge(),
-                        const SizedBox(height: 16),
-                        Text(
-                          title,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.headlineMedium?.copyWith(color: Colors.white),
-                        ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            subtitle!,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.85),
-                            ),
+      child: AppBackdrop(
+        child: Scaffold(
+          backgroundColor: Colors.transparent, // AppBackdrop paints the page
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                _Header(title: title, subtitle: subtitle),
+                // Form card, pulled up over the header.
+                Transform.translate(
+                  offset: const Offset(0, -44),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 460),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: scheme.brightness == Brightness.dark
+                                ? scheme.surfaceContainerHigh
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(28),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.08),
+                                blurRadius: 30,
+                                offset: const Offset(0, 12),
+                              ),
+                            ],
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              // Form card, pulled up over the header.
-              Transform.translate(
-                offset: const Offset(0, -44),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 460),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: scheme.brightness == Brightness.dark
-                              ? scheme.surfaceContainerHigh
-                              : Colors.white,
-                          borderRadius: BorderRadius.circular(28),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.08),
-                              blurRadius: 30,
-                              offset: const Offset(0, 12),
-                            ),
-                          ],
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
-                          child: child,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
+                            child: child,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Teal hero header: back button (when there is a page to go back to),
+/// logo badge, title and subtitle.
+class _Header extends StatelessWidget {
+  const _Header({required this.title, this.subtitle});
+
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final canPop = Navigator.of(context).canPop();
+
+    return SizedBox(
+      width: double.infinity,
+      child: BrandHeaderBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 44), // + kBrandWaveHeight below
+            child: Column(
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: canPop
+                      ? IconButton(
+                          tooltip: 'Back',
+                          color: Colors.white,
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          onPressed: () => Navigator.of(context).pop(),
+                        )
+                      : const SizedBox(height: 48),
+                ),
+                const _LogoBadge(),
+                const SizedBox(height: 16),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineMedium?.copyWith(color: Colors.white),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    subtitle!,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

@@ -40,17 +40,40 @@ class MedicationRepository {
   Future<void> archiveMedication(String uid, String medId) =>
       _meds(uid).doc(medId).update({'active': false});
 
-  /// Marks a dose taken and lowers the stock count in one transaction.
+  /// Brings an archived medicine back (Undo after "Stop this medicine").
+  Future<void> restoreMedication(String uid, String medId) =>
+      _meds(uid).doc(medId).update({'active': true});
+
+  /// Marks a dose taken and lowers the stock count, atomically.
+  ///
+  /// A batched write, not a transaction: nothing needs to be read first, and
+  /// unlike transactions a batch also works offline (Firestore queues it and
+  /// syncs later), so patients can tick a dose without internet.
   Future<void> markTaken(String uid, DoseLog dose, Medication med) {
-    return _db.runTransaction((tx) async {
-      tx.set(
-        _logs(uid).doc(dose.id),
-        dose.copyWith(status: DoseStatus.taken, takenAt: DateTime.now()).toJson(),
-      );
-      tx.update(_meds(uid).doc(med.id), {'stockCount': FieldValue.increment(-med.unitsPerDose)});
-    });
+    return (_db.batch()
+          ..set(
+            _logs(uid).doc(dose.id),
+            dose.copyWith(status: DoseStatus.taken, takenAt: DateTime.now()).toJson(),
+          )
+          ..update(
+            _meds(uid).doc(med.id),
+            {'stockCount': FieldValue.increment(-med.unitsPerDose)},
+          ))
+        .commit();
   }
 
   Future<void> markSkipped(String uid, DoseLog dose) =>
       _logs(uid).doc(dose.id).set(dose.copyWith(status: DoseStatus.skipped).toJson());
+
+  /// Undoes a Taken or Skipped tap: the dose goes back to pending and, after
+  /// a Taken, the stock is given back ([restoreStock]). Security rules forbid
+  /// deleting dose logs, so the log is reset rather than removed.
+  Future<void> undoDose(String uid, DoseLog dose, Medication med, {required bool restoreStock}) {
+    final pending = DoseLog(id: dose.id, medId: dose.medId, scheduledAt: dose.scheduledAt);
+    final batch = _db.batch()..set(_logs(uid).doc(dose.id), pending.toJson());
+    if (restoreStock) {
+      batch.update(_meds(uid).doc(med.id), {'stockCount': FieldValue.increment(med.unitsPerDose)});
+    }
+    return batch.commit();
+  }
 }

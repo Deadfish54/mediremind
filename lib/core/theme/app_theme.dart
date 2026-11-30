@@ -206,11 +206,13 @@ class AppTheme {
   }
 }
 
-/// The teal gradient used for hero headers.
+/// The teal gradient used for hero headers: deep teal in the top-left corner
+/// opening up to a brighter teal, which gives the header some depth.
 LinearGradient brandGradient(ColorScheme scheme) => LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
+      stops: const [0, 0.5, 1],
       colors: scheme.brightness == Brightness.dark
-          ? const [Color(0xFF0B4F4A), Color(0xFF0F766E)]
-          : const [AppTheme.teal, Color(0xFF0E9F8F)],
+          ? const [Color(0xFF083D3A), Color(0xFF0B4F4A), Color(0xFF0F766E)]
+          : const [Color(0xFF0B5E58), AppTheme.teal, Color(0xFF12A594)],
     );
