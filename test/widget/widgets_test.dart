@@ -140,6 +140,27 @@ void main() {
       expect(find.text('Pick at least one time'), findsNothing);
     });
 
+    testWidgets('edit mode is pre-filled with the medicine', (tester) async {
+      tallScreen(tester);
+      await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          home: AddMedicineScreen(
+            medication: napa.copyWith(stockCount: 12),
+          ),
+        ),
+      ));
+      await settle(tester);
+      expect(find.text('Edit medicine'), findsOneWidget);
+      expect(find.text('Save changes'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Napa'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, '500 mg'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, '12'), findsOneWidget);
+      // napa is taken at 08:00, the Morning preset, so saving needs no new time.
+      await tester.tap(find.byKey(const Key('save_medicine')));
+      await tester.pump();
+      expect(find.text('Pick at least one time'), findsNothing);
+    });
+
     testWidgets('stock must be a number', (tester) async {
       tallScreen(tester);
       await tester.pumpWidget(screen());

@@ -8,6 +8,7 @@ import '../../features/auth/auth_providers.dart';
 import '../../features/auth/presentation/forgot_password_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
+import '../../features/medications/domain/medication.dart';
 import '../../features/medications/presentation/add_medicine_screen.dart';
 import '../../features/medications/presentation/today_screen.dart';
 
@@ -17,6 +18,9 @@ class AppRoutes {
   static const forgotPassword = '/forgot-password';
   static const today = '/';
   static const addMedicine = '/medicines/add';
+
+  /// Push with `extra: medication`.
+  static const editMedicine = '/medicines/edit';
 }
 
 /// Sends signed-out users to /login and signed-in users away from auth pages.
@@ -45,6 +49,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: AppRoutes.today, builder: (_, __) => const TodayScreen()),
       GoRoute(path: AppRoutes.addMedicine, builder: (_, __) => const AddMedicineScreen()),
+      GoRoute(
+        path: AppRoutes.editMedicine,
+        // Without a medicine (e.g. a restored route) fall back to adding one.
+        builder: (_, state) => AddMedicineScreen(medication: state.extra as Medication?),
+      ),
     ],
   );
 });

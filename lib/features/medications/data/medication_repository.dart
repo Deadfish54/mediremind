@@ -40,6 +40,10 @@ class MedicationRepository {
   Future<void> archiveMedication(String uid, String medId) =>
       _meds(uid).doc(medId).update({'active': false});
 
+  /// Sets how many units are left, e.g. after buying a new box.
+  Future<void> updateStock(String uid, String medId, int count) =>
+      _meds(uid).doc(medId).update({'stockCount': count});
+
   /// Brings an archived medicine back (Undo after "Stop this medicine").
   Future<void> restoreMedication(String uid, String medId) =>
       _meds(uid).doc(medId).update({'active': true});

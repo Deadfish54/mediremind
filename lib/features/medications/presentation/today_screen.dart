@@ -13,6 +13,8 @@ import '../../../core/widgets/brand_backdrop.dart';
 import '../../../core/widgets/medi_buddy.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/auth_providers.dart';
+import '../../reminders/presentation/reminder_banner.dart';
+import '../../reminders/reminder_providers.dart';
 import '../domain/dose_log.dart';
 import '../domain/schedule_logic.dart';
 import '../medication_providers.dart';
@@ -32,14 +34,25 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   /// True once the teal header has scrolled out from under the status bar.
   final _scrolled = ValueNotifier(false);
 
+  /// Re-checks reminder permissions (the user may have changed them in
+  /// Settings) and re-plans reminders whenever the app comes back.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: () => ref
+      ..invalidate(remindersEnabledProvider)
+      ..invalidate(remindersOnTimeProvider)
+      ..invalidate(reminderSyncProvider),
+  );
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(() => _scrolled.value = _scroll.offset > 140);
+    _lifecycle; // start listening
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _scroll.dispose();
     _scrolled.dispose();
     super.dispose();
@@ -142,6 +155,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                       onAccount: () => _showAccountSheet(context, ref, user),
                     ),
                   ),
+                  if (doses.isNotEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: side),
+                      sliver: const SliverToBoxAdapter(child: ReminderBanner()),
+                    ),
                   if (doses.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -418,7 +436,7 @@ class _TodayHeader extends StatelessWidget {
       headline = 'All done for today';
       detail = 'Great job taking every dose.';
     } else {
-      headline = '$taken of $total doses taken';
+      headline = '$taken of $total ${total == 1 ? 'dose' : 'doses'} taken';
       detail = next != null
           ? 'Next: ${next.medication.name} at ${DateFormat.jm().format(next.log.scheduledAt)}'
           : '$missedCount missed — take them if your doctor allows.';

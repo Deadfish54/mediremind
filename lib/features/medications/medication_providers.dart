@@ -35,7 +35,7 @@ final medicationsProvider = StreamProvider<List<Medication>>((ref) {
   return ref.watch(medicationRepositoryProvider).watchMedications(uid);
 });
 
-final _todayLogsProvider = StreamProvider<List<DoseLog>>((ref) {
+final todayLogsProvider = StreamProvider<List<DoseLog>>((ref) {
   final uid = ref.watch(_uidProvider);
   if (uid == null) return const Stream.empty();
   return ref.watch(medicationRepositoryProvider).watchLogsForDay(uid, ref.watch(todayProvider));
@@ -52,7 +52,7 @@ class TodayDose {
 /// pending one, so taken/skipped doses show correctly.
 final todayDosesProvider = Provider<AsyncValue<List<TodayDose>>>((ref) {
   final medsAsync = ref.watch(medicationsProvider);
-  final logsAsync = ref.watch(_todayLogsProvider);
+  final logsAsync = ref.watch(todayLogsProvider);
   final today = ref.watch(todayProvider);
 
   return medsAsync.whenData((meds) {

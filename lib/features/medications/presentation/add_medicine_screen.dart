@@ -17,11 +17,15 @@ import '../medication_providers.dart';
 import 'medicine_labels.dart';
 
 /// Screen 6 in the proposal: add a medicine with its schedule and stock.
+/// Given a [medication], the same form edits it instead.
 ///
 /// Laid out as four numbered steps, each on its own card with clear
 /// spacing, so elderly users always know where they are in the form.
 class AddMedicineScreen extends ConsumerStatefulWidget {
-  const AddMedicineScreen({super.key});
+  const AddMedicineScreen({super.key, this.medication});
+
+  /// The medicine to edit, or null to add a new one.
+  final Medication? medication;
 
   @override
   ConsumerState<AddMedicineScreen> createState() => _AddMedicineScreenState();
@@ -55,6 +59,24 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   ];
 
   static const _gap = SizedBox(height: 24); // space between the step cards
+
+  bool get _editing => widget.medication != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.medication;
+    if (m != null) {
+      _name.text = m.name;
+      _strength.text = m.strength;
+      _stock.text = '${m.stockCount}';
+      _form = m.form;
+      _times.addAll(m.times);
+      _start = DateUtils.dateOnly(m.startDate);
+      _end = m.endDate == null ? null : DateUtils.dateOnly(m.endDate!);
+      _unitsPerDose = m.unitsPerDose;
+    }
+  }
 
   @override
   void dispose() {
@@ -174,7 +196,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _start,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      // An edited medicine may have started more than a year ago.
+      firstDate: [_start, DateTime.now().subtract(const Duration(days: 365))]
+          .reduce((a, b) => a.isBefore(b) ? a : b),
       lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
       helpText: 'Start date',
     );
@@ -208,8 +232,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final original = widget.medication;
     final med = Medication(
-      id: '',
+      id: original?.id ?? '',
       name: _name.text.trim(),
       strength: _strength.text.trim(),
       form: _form,
@@ -218,20 +243,26 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       endDate: _end,
       stockCount: int.parse(_stock.text.trim()),
       unitsPerDose: _unitsPerDose,
+      photoUrl: original?.photoUrl,
     );
 
-    try {
-      await ref.read(medicationRepositoryProvider).addMedication(uid, med);
-      HapticFeedback.mediumImpact();
-      navigator.pop();
-      messenger.showSnackBar(SnackBar(content: Text('${med.name} added')));
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
+    final repo = ref.read(medicationRepositoryProvider);
+    final write = original == null ? repo.addMedication(uid, med) : repo.updateMedication(uid, med);
+
+    // Firestore saves to its local cache at once and syncs later (offline
+    // too), so close straight away instead of waiting for the server; only
+    // a real failure (e.g. a rule rejecting the data) is reported.
+    write.catchError((Object e) {
+      debugPrint('Add medicine: save failed: $e');
       messenger.showSnackBar(const SnackBar(
-        content: Text('Could not save. Check your internet and try again.'),
+        content: Text('Could not save that medicine. Please try again.'),
       ));
-    }
+    });
+    HapticFeedback.mediumImpact();
+    navigator.pop();
+    messenger.showSnackBar(SnackBar(
+      content: Text(original == null ? '${med.name} added' : '${med.name} updated'),
+    ));
   }
 
   // --- UI ------------------------------------------------------------------
@@ -248,10 +279,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       color: scheme.brightness == Brightness.dark ? scheme.surface : const Color(0xFFEDF3F1),
       child: Scaffold(
         backgroundColor: Colors.transparent, // AppBackdrop paints the page
-        appBar: AppBar(title: const Text('Add medicine')),
+        appBar: AppBar(title: Text(_editing ? 'Edit medicine' : 'Add medicine')),
         bottomNavigationBar: _SaveBar(
           summary: _summary(),
           saving: _saving,
+          label: _editing ? 'Save changes' : 'Save medicine',
           onSave: _save,
         ),
         body: Form(
@@ -478,6 +510,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   String _buddyMessage() {
     final name = _name.text.trim();
     if (_scanning) return 'Reading the box…';
+    if (_editing) return 'Change what you need, then save.';
     if (name.isEmpty) return "Hi! Let's add a medicine together.";
     if (_scanned && _times.isEmpty) return 'I read the box! Check the name, then pick times.';
     if (_times.isEmpty) return 'Nice. When do you take $name?';
@@ -881,10 +914,16 @@ class _Stepper extends StatelessWidget {
 
 /// Bottom bar: live summary of what will be saved + the save button.
 class _SaveBar extends StatelessWidget {
-  const _SaveBar({required this.summary, required this.saving, required this.onSave});
+  const _SaveBar({
+    required this.summary,
+    required this.saving,
+    required this.label,
+    required this.onSave,
+  });
 
   final String summary;
   final bool saving;
+  final String label;
   final VoidCallback onSave;
 
   @override
@@ -926,7 +965,7 @@ class _SaveBar extends StatelessWidget {
                       child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
                     )
                   : const Icon(Icons.check_rounded),
-              label: const Text('Save medicine'),
+              label: Text(label),
             ),
           ],
         ),

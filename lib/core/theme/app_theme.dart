@@ -110,7 +110,13 @@ class AppTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        labelStyle: const TextStyle(fontFamily: fontFamily, fontSize: 15, fontWeight: FontWeight.w600),
+        // A component style replaces the default, so it must carry its own colour.
+        labelStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+          color: scheme.onSurface,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         side: BorderSide(color: scheme.outlineVariant),
       ),
