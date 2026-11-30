@@ -36,7 +36,8 @@ void main() {
         onTaken: () => tapped = true,
       )));
 
-      expect(find.text('Napa 500 mg'), findsOneWidget);
+      expect(find.text('Napa'), findsOneWidget);
+      expect(find.text('500 mg · 1 tablet'), findsOneWidget);
       await tester.tap(find.byKey(const Key('dose_taken_button')));
       expect(tapped, isTrue);
     });
@@ -54,6 +55,34 @@ void main() {
       )));
       expect(find.byKey(const Key('dose_taken_button')), findsNothing);
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    });
+
+    testWidgets('warns when stock is running low', (tester) async {
+      // napa has no stock set (0), so it is out of stock.
+      await tester.pumpWidget(wrap(DoseCard(medication: napa, log: pending, isMissed: false)));
+      expect(find.byKey(const Key('refill_warning')), findsOneWidget);
+      expect(find.text('Out of stock'), findsOneWidget);
+    });
+
+    testWidgets('no refill warning with enough stock', (tester) async {
+      await tester.pumpWidget(wrap(DoseCard(
+        medication: napa.copyWith(stockCount: 30),
+        log: pending,
+        isMissed: false,
+      )));
+      expect(find.byKey(const Key('refill_warning')), findsNothing);
+    });
+
+    testWidgets('tapping the card opens details', (tester) async {
+      var opened = false;
+      await tester.pumpWidget(wrap(DoseCard(
+        medication: napa,
+        log: pending,
+        isMissed: false,
+        onOpen: () => opened = true,
+      )));
+      await tester.tap(find.text('Napa'));
+      expect(opened, isTrue);
     });
 
     testWidgets('Taken button meets the 48dp tap target', (tester) async {
@@ -108,6 +137,27 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Morning'));
       await settle(tester);
+      expect(find.text('Pick at least one time'), findsNothing);
+    });
+
+    testWidgets('edit mode is pre-filled with the medicine', (tester) async {
+      tallScreen(tester);
+      await tester.pumpWidget(ProviderScope(
+        child: MaterialApp(
+          home: AddMedicineScreen(
+            medication: napa.copyWith(stockCount: 12),
+          ),
+        ),
+      ));
+      await settle(tester);
+      expect(find.text('Edit medicine'), findsOneWidget);
+      expect(find.text('Save changes'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Napa'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, '500 mg'), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, '12'), findsOneWidget);
+      // napa is taken at 08:00, the Morning preset, so saving needs no new time.
+      await tester.tap(find.byKey(const Key('save_medicine')));
+      await tester.pump();
       expect(find.text('Pick at least one time'), findsNothing);
     });
 

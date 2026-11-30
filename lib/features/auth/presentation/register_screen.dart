@@ -58,26 +58,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           children: [
             Text('Who will use this phone?', style: theme.textTheme.titleMedium),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _RoleTile(
-                    icon: Icons.elderly_rounded,
-                    label: 'I take medicines',
-                    selected: _role == UserRole.patient,
-                    onTap: () => setState(() => _role = UserRole.patient),
+            // IntrinsicHeight + stretch keeps both tiles the same height even
+            // when one label wraps to two lines.
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _RoleTile(
+                      icon: Icons.elderly_rounded,
+                      label: 'I take medicines',
+                      selected: _role == UserRole.patient,
+                      onTap: () => setState(() => _role = UserRole.patient),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _RoleTile(
-                    icon: Icons.family_restroom_rounded,
-                    label: 'I care for someone',
-                    selected: _role == UserRole.caregiver,
-                    onTap: () => setState(() => _role = UserRole.caregiver),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _RoleTile(
+                      icon: Icons.family_restroom_rounded,
+                      label: 'I care for someone',
+                      selected: _role == UserRole.caregiver,
+                      onTap: () => setState(() => _role = UserRole.caregiver),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 24),
             TextFormField(
@@ -107,7 +112,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               obscureText: _obscure,
               textInputAction: TextInputAction.next,
               decoration: InputDecoration(
-                labelText: 'Password (8+ characters)',
+                labelText: 'Password',
+                helperText: 'At least 8 characters',
                 prefixIcon: const Icon(Icons.lock_outline_rounded),
                 suffixIcon: IconButton(
                   tooltip: _obscure ? 'Show password' : 'Hide password',
@@ -185,6 +191,7 @@ class _RoleTile extends StatelessWidget {
             ),
           ),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: 34, color: selected ? scheme.primary : scheme.onSurfaceVariant),
               const SizedBox(height: 8),

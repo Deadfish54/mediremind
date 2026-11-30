@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,54 +9,132 @@ import 'package:intl/intl.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/brand_backdrop.dart';
 import '../../../core/widgets/medi_buddy.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/auth_providers.dart';
+import '../../reminders/presentation/reminder_banner.dart';
+import '../../reminders/reminder_providers.dart';
 import '../domain/dose_log.dart';
 import '../domain/schedule_logic.dart';
 import '../medication_providers.dart';
 import 'widgets/dose_card.dart';
+import 'widgets/medicine_sheet.dart';
 
-class TodayScreen extends ConsumerWidget {
+class TodayScreen extends ConsumerStatefulWidget {
   const TodayScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends ConsumerState<TodayScreen> {
+  final _scroll = ScrollController();
+
+  /// True once the teal header has scrolled out from under the status bar.
+  final _scrolled = ValueNotifier(false);
+
+  /// Re-checks reminder permissions (the user may have changed them in
+  /// Settings) and re-plans reminders whenever the app comes back.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: () => ref
+      ..invalidate(remindersEnabledProvider)
+      ..invalidate(remindersOnTimeProvider)
+      ..invalidate(reminderSyncProvider),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() => _scrolled.value = _scroll.offset > 140);
+    _lifecycle; // start listening
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _scroll.dispose();
+    _scrolled.dispose();
+    super.dispose();
+  }
+
+  /// Confirms a dose action at once, with Undo. Firestore applies writes to
+  /// its local cache immediately and syncs later (offline too), so we do not
+  /// wait for the server; we only speak up if the write actually fails.
+  void _confirm(String message, Future<void> write, Future<void> Function() undo) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 6),
+        persist: false, // auto-dismiss even though it has an action
+        action: SnackBarAction(label: 'Undo', onPressed: () => _guard(messenger, undo())),
+      ));
+    _guard(messenger, write);
+  }
+
+  void _guard(ScaffoldMessengerState messenger, Future<void> write) {
+    write.catchError((Object e, StackTrace st) {
+      debugPrint('Today: saving a dose failed: $e\n$st');
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Could not save that. Please try again.')));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final dosesAsync = ref.watch(todayDosesProvider);
+    final now = ref.watch(nowProvider); // ticks, so "missed" and "next" stay current
     final user = ref.watch(authStateProvider).valueOrNull;
     final uid = user?.uid;
     final firstName = (user?.displayName ?? '').trim().split(' ').first;
+    final scheme = Theme.of(context).colorScheme;
+    final topInset = MediaQuery.paddingOf(context).top;
 
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push(AppRoutes.addMedicine),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add medicine'),
-      ),
+    // The empty state has its own big "Add a medicine" button, so the FAB
+    // only appears once there is a list to add to.
+    final hasDoses = dosesAsync.valueOrNull?.isNotEmpty ?? false;
+
+    final scaffold = Scaffold(
+      backgroundColor: Colors.transparent, // AppBackdrop paints the page
+      floatingActionButton: hasDoses
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push(AppRoutes.addMedicine),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add medicine'),
+            )
+          : null,
       body: dosesAsync.when(
-        loading: () => const LoadingView(),
-        error: (e, _) => ErrorView(
-          message: 'Could not load your medicines.\n$e',
-          onRetry: () => ref.invalidate(medicationsProvider),
-        ),
+        loading: () => const _TodaySkeleton(),
+        error: (e, st) {
+          debugPrint('Today: failed to load medicines: $e\n$st');
+          return ErrorView(
+            message: 'We could not load your medicines. '
+                'Check your internet connection and try again.',
+            onRetry: () => ref.invalidate(medicationsProvider),
+          );
+        },
         data: (doses) {
-          final now = DateTime.now();
           final repo = ref.read(medicationRepositoryProvider);
 
-          Future<void> markTaken(TodayDose d) async {
-            if (uid == null) return;
+          void markTaken(String uid, TodayDose d) {
             HapticFeedback.mediumImpact();
-            final messenger = ScaffoldMessenger.of(context);
-            try {
-              await repo.markTaken(uid, d.log, d.medication);
-              messenger.showSnackBar(SnackBar(
-                content: Text('${d.medication.name} marked as taken'),
-              ));
-            } catch (_) {
-              messenger.showSnackBar(const SnackBar(
-                content: Text('Could not save. Check your internet and try again.'),
-              ));
-            }
+            _confirm(
+              '${d.medication.name} marked as taken',
+              repo.markTaken(uid, d.log, d.medication),
+              () => repo.undoDose(uid, d.log, d.medication, restoreStock: true),
+            );
+          }
+
+          void markSkipped(String uid, TodayDose d) {
+            HapticFeedback.selectionClick();
+            _confirm(
+              '${d.medication.name} skipped',
+              repo.markSkipped(uid, d.log),
+              () => repo.undoDose(uid, d.log, d.medication, restoreStock: false),
+            );
           }
 
           final groups = _groupByPartOfDay(doses);
@@ -64,7 +143,8 @@ class TodayScreen extends ConsumerWidget {
             builder: (context, constraints) {
               // Centre the content at 720dp on tablets / landscape.
               final side = math.max(16.0, (constraints.maxWidth - 720) / 2);
-              return CustomScrollView(
+              final scrollView = CustomScrollView(
+                controller: _scroll,
                 slivers: [
                   SliverToBoxAdapter(
                     child: _TodayHeader(
@@ -72,9 +152,14 @@ class TodayScreen extends ConsumerWidget {
                       doses: doses,
                       now: now,
                       horizontalPadding: side,
-                      onSignOut: () => ref.read(authRepositoryProvider).signOut(),
+                      onAccount: () => _showAccountSheet(context, ref, user),
                     ),
                   ),
+                  if (doses.isNotEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: side),
+                      sliver: const SliverToBoxAdapter(child: ReminderBanner()),
+                    ),
                   if (doses.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
@@ -108,8 +193,9 @@ class TodayScreen extends ConsumerWidget {
                               medication: d.medication,
                               log: d.log,
                               isMissed: ScheduleLogic.isMissed(d.log, now),
-                              onTaken: uid == null ? null : () => markTaken(d),
-                              onSkip: uid == null ? null : () => repo.markSkipped(uid, d.log),
+                              onTaken: uid == null ? null : () => markTaken(uid, d),
+                              onSkip: uid == null ? null : () => markSkipped(uid, d),
+                              onOpen: () => showMedicineSheet(context, ref, uid, d.medication),
                             );
                           },
                         ),
@@ -118,12 +204,173 @@ class TodayScreen extends ConsumerWidget {
                   const SliverToBoxAdapter(child: SizedBox(height: 110)),
                 ],
               );
+
+              // Once the header scrolls away, a solid strip keeps the
+              // status bar readable over the cards.
+              return Stack(
+                children: [
+                  scrollView,
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: topInset,
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _scrolled,
+                      builder: (context, scrolled, _) => IgnorePointer(
+                        child: AnimatedOpacity(
+                          opacity: scrolled ? 1 : 0,
+                          duration: const Duration(milliseconds: 200),
+                          child: ColoredBox(color: scheme.surface),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
             },
           );
         },
       ),
     );
+
+    // White status-bar icons over the teal header, dark ones otherwise.
+    return ValueListenableBuilder<bool>(
+      valueListenable: _scrolled,
+      builder: (context, scrolled, child) {
+        // Loading shows a teal skeleton header too; only the error view is plain.
+        final overBrand = !dosesAsync.hasError && !scrolled;
+        final appBarStyle = Theme.of(context).appBarTheme.systemOverlayStyle!;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overBrand ? AppTheme.onBrandOverlay : appBarStyle,
+          child: child!,
+        );
+      },
+      child: AppBackdrop(child: scaffold),
+    );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Account sheet: who is signed in, about, and sign out (with confirmation).
+// ---------------------------------------------------------------------------
+
+String _initials(String? name, String? email) {
+  final words = (name ?? '').trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isNotEmpty) {
+    return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
+  }
+  final e = (email ?? '').trim();
+  return e.isEmpty ? '?' : e.characters.first.toUpperCase();
+}
+
+Future<void> _showAccountSheet(BuildContext context, WidgetRef ref, User? user) {
+  return showModalBottomSheet<void>(
+    context: context,
+    builder: (sheetContext) {
+      final theme = Theme.of(sheetContext);
+      final scheme = theme.colorScheme;
+      final name = (user?.displayName ?? '').trim();
+      final email = user?.email ?? '';
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 30,
+                    backgroundColor: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    child: Text(
+                      _initials(name, email),
+                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name.isEmpty ? 'Your account' : name,
+                          style: theme.textTheme.titleLarge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (email.isNotEmpty)
+                          Text(
+                            email,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const Divider(height: 1),
+              const SizedBox(height: 8),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.info_outline_rounded, color: scheme.onSurfaceVariant),
+                title: const Text('About MediRemind'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showAboutDialog(
+                    context: context,
+                    applicationName: 'MediRemind',
+                    applicationIcon: const MediBuddy(size: 56),
+                    applicationLegalese: 'Medicine reminders for elderly patients and '
+                        'their families.\nCSE 464, East Delta University.',
+                  );
+                },
+              ),
+              ListTile(
+                key: const Key('sign_out'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.logout_rounded, color: scheme.error),
+                title: Text('Sign out', style: TextStyle(color: scheme.error)),
+                onTap: () async {
+                  final confirmed = await showDialog<bool>(
+                    context: sheetContext,
+                    builder: (dialogContext) => AlertDialog(
+                      icon: Icon(Icons.logout_rounded, color: scheme.error),
+                      title: const Text('Sign out?'),
+                      content: const Text(
+                        'You will need your email and password to sign back in.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext, false),
+                          child: const Text('Cancel'),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(foregroundColor: scheme.error),
+                          onPressed: () => Navigator.pop(dialogContext, true),
+                          child: const Text('Sign out'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed != true) return;
+                  if (sheetContext.mounted) Navigator.pop(sheetContext);
+                  await ref.read(authRepositoryProvider).signOut();
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -136,14 +383,14 @@ class _TodayHeader extends StatelessWidget {
     required this.doses,
     required this.now,
     required this.horizontalPadding,
-    required this.onSignOut,
+    required this.onAccount,
   });
 
   final String firstName;
   final List<TodayDose> doses;
   final DateTime now;
   final double horizontalPadding;
-  final VoidCallback onSignOut;
+  final VoidCallback onAccount;
 
   String get _greeting {
     final h = now.hour;
@@ -155,7 +402,6 @@ class _TodayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final total = doses.length;
     final taken = doses.where((d) => d.log.status == DoseStatus.taken).length;
     final progress = total == 0 ? 0.0 : taken / total;
@@ -190,21 +436,17 @@ class _TodayHeader extends StatelessWidget {
       headline = 'All done for today';
       detail = 'Great job taking every dose.';
     } else {
-      headline = '$taken of $total doses taken';
+      headline = '$taken of $total ${total == 1 ? 'dose' : 'doses'} taken';
       detail = next != null
           ? 'Next: ${next.medication.name} at ${DateFormat.jm().format(next.log.scheduledAt)}'
           : '$missedCount missed — take them if your doctor allows.';
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        gradient: brandGradient(scheme),
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
-      ),
+    return BrandHeaderBackground(
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(horizontalPadding + 4, 12, horizontalPadding, 24),
+          padding: EdgeInsets.fromLTRB(horizontalPadding + 4, 12, horizontalPadding, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -229,14 +471,38 @@ class _TodayHeader extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Sign out',
-                    onPressed: onSignOut,
-                    style: IconButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.15),
-                      foregroundColor: Colors.white,
+                  Semantics(
+                    button: true,
+                    label: 'Account',
+                    excludeSemantics: true,
+                    child: Tooltip(
+                      message: 'Account',
+                      child: InkWell(
+                        key: const Key('account_button'),
+                        onTap: onAccount,
+                        customBorder: const CircleBorder(),
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.18),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.45), width: 1.5),
+                          ),
+                          child: firstName.isEmpty
+                              ? const Icon(Icons.person_rounded, color: Colors.white)
+                              : Text(
+                                  firstName.characters.first.toUpperCase(),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                      ),
                     ),
-                    icon: const Icon(Icons.logout_rounded),
                   ),
                 ],
               ),
@@ -390,6 +656,137 @@ class _SectionHeader extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Loading skeleton: the shape of the screen, gently pulsing, instead of a
+// bare spinner. Holds still when the system asks to reduce motion.
+// ---------------------------------------------------------------------------
+
+class _TodaySkeleton extends StatefulWidget {
+  const _TodaySkeleton();
+
+  @override
+  State<_TodaySkeleton> createState() => _TodaySkeletonState();
+}
+
+class _TodaySkeletonState extends State<_TodaySkeleton> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+    lowerBound: 0.45,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduceMotion) {
+      _pulse.stop();
+      _pulse.value = 0.8;
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final block = scheme.onSurface.withValues(alpha: 0.08);
+    final onBrand = Colors.white.withValues(alpha: 0.22);
+
+    Widget bar(double width, double height, Color color) => Container(
+          width: width,
+          height: height,
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(height / 2)),
+        );
+
+    Widget card() => Container(
+          height: 104,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardTheme.color,
+            borderRadius: BorderRadius.circular(AppTheme.radius),
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(color: block, borderRadius: BorderRadius.circular(16)),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [bar(140, 16, block), const SizedBox(height: 10), bar(90, 12, block)],
+                ),
+              ),
+              bar(96, 44, block),
+            ],
+          ),
+        );
+
+    return Semantics(
+      label: 'Loading your medicines',
+      child: FadeTransition(
+        opacity: _pulse,
+        child: ListView(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          children: [
+            BrandHeaderBackground(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      bar(150, 14, onBrand),
+                      const SizedBox(height: 12),
+                      bar(230, 24, onBrand),
+                      const SizedBox(height: 24),
+                      Container(
+                        height: 112,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 28, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  bar(120, 20, block),
+                  const SizedBox(height: 14),
+                  card(),
+                  const SizedBox(height: 12),
+                  card(),
+                  const SizedBox(height: 12),
+                  card(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

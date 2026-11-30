@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for dose reminders: a white capsule silhouette with the
+     reminder dot (Android tints status-bar icons, so only alpha matters). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:pivotX="11"
+        android:pivotY="13"
+        android:rotation="45">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M11,9.5 L7.5,9.5 A3.5,3.5 0 0 0 7.5,16.5 L11,16.5 Z" />
+        <path
+            android:fillColor="#99FFFFFF"
+            android:pathData="M11.6,9.5 L14.5,9.5 A3.5,3.5 0 0 1 14.5,16.5 L11.6,16.5 Z" />
+    </group>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.5,2.5 A2.5,2.5 0 1 1 18.49,2.5 Z" />
+</vector>

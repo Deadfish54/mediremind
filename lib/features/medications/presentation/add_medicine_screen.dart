@@ -7,19 +7,25 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/brand_backdrop.dart';
 import '../../../core/widgets/medi_buddy.dart';
 import '../../auth/auth_providers.dart';
 import '../../scan/data/text_scanner.dart';
 import '../../scan/domain/medicine_text_parser.dart';
 import '../domain/medication.dart';
 import '../medication_providers.dart';
+import 'medicine_labels.dart';
 
 /// Screen 6 in the proposal: add a medicine with its schedule and stock.
+/// Given a [medication], the same form edits it instead.
 ///
 /// Laid out as four numbered steps, each on its own card with clear
 /// spacing, so elderly users always know where they are in the form.
 class AddMedicineScreen extends ConsumerStatefulWidget {
-  const AddMedicineScreen({super.key});
+  const AddMedicineScreen({super.key, this.medication});
+
+  /// The medicine to edit, or null to add a new one.
+  final Medication? medication;
 
   @override
   ConsumerState<AddMedicineScreen> createState() => _AddMedicineScreenState();
@@ -53,6 +59,24 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   ];
 
   static const _gap = SizedBox(height: 24); // space between the step cards
+
+  bool get _editing => widget.medication != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.medication;
+    if (m != null) {
+      _name.text = m.name;
+      _strength.text = m.strength;
+      _stock.text = '${m.stockCount}';
+      _form = m.form;
+      _times.addAll(m.times);
+      _start = DateUtils.dateOnly(m.startDate);
+      _end = m.endDate == null ? null : DateUtils.dateOnly(m.endDate!);
+      _unitsPerDose = m.unitsPerDose;
+    }
+  }
 
   @override
   void dispose() {
@@ -172,7 +196,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _start,
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
+      // An edited medicine may have started more than a year ago.
+      firstDate: [_start, DateTime.now().subtract(const Duration(days: 365))]
+          .reduce((a, b) => a.isBefore(b) ? a : b),
       lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
       helpText: 'Start date',
     );
@@ -206,8 +232,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     setState(() => _saving = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final original = widget.medication;
     final med = Medication(
-      id: '',
+      id: original?.id ?? '',
       name: _name.text.trim(),
       strength: _strength.text.trim(),
       form: _form,
@@ -216,20 +243,26 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       endDate: _end,
       stockCount: int.parse(_stock.text.trim()),
       unitsPerDose: _unitsPerDose,
+      photoUrl: original?.photoUrl,
     );
 
-    try {
-      await ref.read(medicationRepositoryProvider).addMedication(uid, med);
-      HapticFeedback.mediumImpact();
-      navigator.pop();
-      messenger.showSnackBar(SnackBar(content: Text('${med.name} added')));
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _saving = false);
+    final repo = ref.read(medicationRepositoryProvider);
+    final write = original == null ? repo.addMedication(uid, med) : repo.updateMedication(uid, med);
+
+    // Firestore saves to its local cache at once and syncs later (offline
+    // too), so close straight away instead of waiting for the server; only
+    // a real failure (e.g. a rule rejecting the data) is reported.
+    write.catchError((Object e) {
+      debugPrint('Add medicine: save failed: $e');
       messenger.showSnackBar(const SnackBar(
-        content: Text('Could not save. Check your internet and try again.'),
+        content: Text('Could not save that medicine. Please try again.'),
       ));
-    }
+    });
+    HapticFeedback.mediumImpact();
+    navigator.pop();
+    messenger.showSnackBar(SnackBar(
+      content: Text(original == null ? '${med.name} added' : '${med.name} updated'),
+    ));
   }
 
   // --- UI ------------------------------------------------------------------
@@ -241,228 +274,231 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     final sortedTimes = _times.toList()..sort();
     final customTimes = sortedTimes.where((t) => !_presets.any((p) => p.time == t)).toList();
 
-    return Scaffold(
-      backgroundColor: scheme.brightness == Brightness.dark
-          ? scheme.surface
-          : const Color(0xFFEDF3F1), // soft teal-grey so white cards stand out
-      appBar: AppBar(title: const Text('Add medicine')),
-      bottomNavigationBar: _SaveBar(
-        summary: _summary(),
-        saving: _saving,
-        onSave: _save,
-      ),
-      body: Form(
-        key: _formKey,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [
-                BuddySays(
-                  message: _buddyMessage(),
-                  mood: _times.isNotEmpty && _name.text.trim().isNotEmpty
-                      ? BuddyMood.happy
-                      : BuddyMood.waving,
-                ),
-                const SizedBox(height: 20),
-                // ---- Step 1 ------------------------------------------------
-                _StepCard(
-                  step: 1,
-                  title: 'Which medicine?',
-                  hint: 'Scan the box, or type the name yourself.',
-                  children: [
-                    _ScanTile(
-                      photoPath: _photoPath,
-                      scanning: _scanning,
-                      scanned: _scanned,
-                      onTap: _scanning ? null : _chooseScanSource,
-                    ),
-                    const SizedBox(height: 20),
-                    TextFormField(
-                      key: const Key('med_name'),
-                      controller: _name,
-                      textCapitalization: TextCapitalization.words,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'Name',
-                        hintText: 'e.g. Napa',
-                        prefixIcon: Icon(Icons.edit_rounded),
+    return AppBackdrop(
+      // Soft teal-grey base so the white step cards stand out.
+      color: scheme.brightness == Brightness.dark ? scheme.surface : const Color(0xFFEDF3F1),
+      child: Scaffold(
+        backgroundColor: Colors.transparent, // AppBackdrop paints the page
+        appBar: AppBar(title: Text(_editing ? 'Edit medicine' : 'Add medicine')),
+        bottomNavigationBar: _SaveBar(
+          summary: _summary(),
+          saving: _saving,
+          label: _editing ? 'Save changes' : 'Save medicine',
+          onSave: _save,
+        ),
+        body: Form(
+          key: _formKey,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                children: [
+                  BuddySays(
+                    message: _buddyMessage(),
+                    mood: _times.isNotEmpty && _name.text.trim().isNotEmpty
+                        ? BuddyMood.happy
+                        : BuddyMood.waving,
+                  ),
+                  const SizedBox(height: 20),
+                  // ---- Step 1 ------------------------------------------------
+                  _StepCard(
+                    step: 1,
+                    title: 'Which medicine?',
+                    hint: 'Scan the box, or type the name yourself.',
+                    children: [
+                      _ScanTile(
+                        photoPath: _photoPath,
+                        scanning: _scanning,
+                        scanned: _scanned,
+                        onTap: _scanning ? null : _chooseScanSource,
                       ),
-                      onChanged: (_) => setState(() {}),
-                      validator: (v) => Validators.requiredField(v, label: 'Medicine name'),
-                    ),
-                    if (_suggestions.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        'Not the right name? Tap one I also found:',
-                        style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                      const SizedBox(height: 20),
+                      TextFormField(
+                        key: const Key('med_name'),
+                        controller: _name,
+                        textCapitalization: TextCapitalization.words,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: 'Name',
+                          hintText: 'e.g. Napa',
+                          prefixIcon: Icon(Icons.edit_rounded),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                        validator: (v) => Validators.requiredField(v, label: 'Medicine name'),
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                      if (_suggestions.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'Not the right name? Tap one I also found:',
+                          style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final s in _suggestions)
+                              ActionChip(
+                                avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
+                                label: Text(s),
+                                onPressed: () => setState(() {
+                                  final current = _name.text.trim();
+                                  _name.text = s;
+                                  _suggestions = [
+                                    if (current.isNotEmpty) current,
+                                    ..._suggestions.where((x) => x != s),
+                                  ];
+                                }),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _strength,
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          labelText: 'Strength (optional)',
+                          hintText: 'e.g. 500 mg',
+                          prefixIcon: Icon(Icons.straighten_rounded),
+                        ),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      const SizedBox(height: 28),
+                      const _SubLabel('What type is it?'),
+                      const SizedBox(height: 12),
+                      _TileGrid(
                         children: [
-                          for (final s in _suggestions)
-                            ActionChip(
-                              avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
-                              label: Text(s),
-                              onPressed: () => setState(() {
-                                final current = _name.text.trim();
-                                _name.text = s;
-                                _suggestions = [
-                                  if (current.isNotEmpty) current,
-                                  ..._suggestions.where((x) => x != s),
-                                ];
-                              }),
+                          for (final f in MedicineForm.values)
+                            _SelectTile(
+                              icon: MedicineLabels.icon(f),
+                              label: MedicineLabels.form(f),
+                              selected: _form == f,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _form = f);
+                              },
                             ),
                         ],
                       ),
                     ],
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _strength,
-                      textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: 'Strength (optional)',
-                        hintText: 'e.g. 500 mg',
-                        prefixIcon: Icon(Icons.straighten_rounded),
+                  ),
+                  _gap,
+
+                  // ---- Step 2 ------------------------------------------------
+                  _StepCard(
+                    step: 2,
+                    title: 'When do you take it?',
+                    hint: 'Tap all the times that apply.',
+                    children: [
+                      _TileGrid(
+                        children: [
+                          for (final p in _presets)
+                            _SelectTile(
+                              icon: p.icon,
+                              label: p.label,
+                              caption: _formatTime(p.time),
+                              selected: _times.contains(p.time),
+                              onTap: () => _toggleTime(p.time),
+                            ),
+                        ],
                       ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 28),
-                    const _SubLabel('What type is it?'),
-                    const SizedBox(height: 12),
-                    _TileGrid(
-                      children: [
-                        for (final f in MedicineForm.values)
-                          _SelectTile(
-                            icon: _formIcon(f),
-                            label: _formLabel(f),
-                            selected: _form == f,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              setState(() => _form = f);
-                            },
+                      const SizedBox(height: 16),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: [
+                          for (final t in customTimes)
+                            InputChip(
+                              avatar: const Icon(Icons.schedule_rounded, size: 20),
+                              label: Text(_formatTime(t)),
+                              selected: true,
+                              showCheckmark: false,
+                              onDeleted: () => _toggleTime(t),
+                              deleteButtonTooltipMessage: 'Remove',
+                            ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                            onPressed: _pickCustomTime,
+                            icon: const Icon(Icons.add_rounded),
+                            label: const Text('Other time'),
                           ),
+                        ],
+                      ),
+                      if (_timesError != null) ...[
+                        const SizedBox(height: 12),
+                        _InlineError(_timesError!),
                       ],
-                    ),
-                  ],
-                ),
-                _gap,
-
-                // ---- Step 2 ------------------------------------------------
-                _StepCard(
-                  step: 2,
-                  title: 'When do you take it?',
-                  hint: 'Tap all the times that apply.',
-                  children: [
-                    _TileGrid(
-                      children: [
-                        for (final p in _presets)
-                          _SelectTile(
-                            icon: p.icon,
-                            label: p.label,
-                            caption: _formatTime(p.time),
-                            selected: _times.contains(p.time),
-                            onTap: () => _toggleTime(p.time),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        for (final t in customTimes)
-                          InputChip(
-                            avatar: const Icon(Icons.schedule_rounded, size: 20),
-                            label: Text(_formatTime(t)),
-                            selected: true,
-                            showCheckmark: false,
-                            onDeleted: () => _toggleTime(t),
-                            deleteButtonTooltipMessage: 'Remove',
-                          ),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                          onPressed: _pickCustomTime,
-                          icon: const Icon(Icons.add_rounded),
-                          label: const Text('Other time'),
-                        ),
-                      ],
-                    ),
-                    if (_timesError != null) ...[
-                      const SizedBox(height: 12),
-                      _InlineError(_timesError!),
                     ],
-                  ],
-                ),
-                _gap,
+                  ),
+                  _gap,
 
-                // ---- Step 3 ------------------------------------------------
-                _StepCard(
-                  step: 3,
-                  title: 'For how long?',
-                  children: [
-                    _DateRow(label: 'Starts', value: _prettyDate(_start), onTap: _pickStart),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Every day, no end date'),
-                      subtitle: const Text('Turn off for a short course, like antibiotics'),
-                      value: _end == null,
-                      onChanged: (ongoing) => setState(() {
-                        _end = ongoing ? null : _start.add(const Duration(days: 7));
-                      }),
-                    ),
-                    if (_end != null) ...[
+                  // ---- Step 3 ------------------------------------------------
+                  _StepCard(
+                    step: 3,
+                    title: 'For how long?',
+                    children: [
+                      _DateRow(label: 'Starts', value: _prettyDate(_start), onTap: _pickStart),
                       const SizedBox(height: 8),
-                      _DateRow(label: 'Last day', value: _prettyDate(_end!), onTap: _pickEnd),
-                    ],
-                  ],
-                ),
-                _gap,
-
-                // ---- Step 4 ------------------------------------------------
-                _StepCard(
-                  step: 4,
-                  title: 'How many do you have?',
-                  hint: 'We will warn you when less than 5 days are left.',
-                  children: [
-                    TextFormField(
-                      key: const Key('med_stock'),
-                      controller: _stock,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: InputDecoration(
-                        labelText: '${_unitLabel(_form)} left',
-                        prefixIcon: const Icon(Icons.inventory_2_rounded),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Every day, no end date'),
+                        subtitle: const Text('Turn off for a short course, like antibiotics'),
+                        value: _end == null,
+                        onChanged: (ongoing) => setState(() {
+                          _end = ongoing ? null : _start.add(const Duration(days: 7));
+                        }),
                       ),
-                      validator: (v) {
-                        final n = int.tryParse((v ?? '').trim());
-                        if (n == null) return 'Enter a number';
-                        if (n > 10000) return 'That looks too high';
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${_unitLabel(_form)} per dose',
-                            style: theme.textTheme.bodyLarge,
-                          ),
-                        ),
-                        _Stepper(
-                          value: _unitsPerDose,
-                          onChanged: (v) => setState(() => _unitsPerDose = v),
-                        ),
+                      if (_end != null) ...[
+                        const SizedBox(height: 8),
+                        _DateRow(label: 'Last day', value: _prettyDate(_end!), onTap: _pickEnd),
                       ],
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                  _gap,
+
+                  // ---- Step 4 ------------------------------------------------
+                  _StepCard(
+                    step: 4,
+                    title: 'How many do you have?',
+                    hint: 'We will warn you when less than 5 days are left.',
+                    children: [
+                      TextFormField(
+                        key: const Key('med_stock'),
+                        controller: _stock,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        decoration: InputDecoration(
+                          labelText: '${MedicineLabels.units(_form)} left',
+                          prefixIcon: const Icon(Icons.inventory_2_rounded),
+                        ),
+                        validator: (v) {
+                          final n = int.tryParse((v ?? '').trim());
+                          if (n == null) return 'Enter a number';
+                          if (n > 10000) return 'That looks too high';
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${MedicineLabels.units(_form)} per dose',
+                              style: theme.textTheme.bodyLarge,
+                            ),
+                          ),
+                          _Stepper(
+                            value: _unitsPerDose,
+                            onChanged: (v) => setState(() => _unitsPerDose = v),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -474,6 +510,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   String _buddyMessage() {
     final name = _name.text.trim();
     if (_scanning) return 'Reading the box…';
+    if (_editing) return 'Change what you need, then save.';
     if (name.isEmpty) return "Hi! Let's add a medicine together.";
     if (_scanned && _times.isEmpty) return 'I read the box! Check the name, then pick times.';
     if (_times.isEmpty) return 'Nice. When do you take $name?';
@@ -504,31 +541,6 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   }
 }
 
-String _formLabel(MedicineForm f) => switch (f) {
-      MedicineForm.tablet => 'Tablet',
-      MedicineForm.capsule => 'Capsule',
-      MedicineForm.syrup => 'Syrup',
-      MedicineForm.injection => 'Injection',
-      MedicineForm.drops => 'Drops',
-      MedicineForm.other => 'Other',
-    };
-
-IconData _formIcon(MedicineForm f) => switch (f) {
-      MedicineForm.tablet => Icons.medication_rounded,
-      MedicineForm.capsule => Icons.medication_outlined,
-      MedicineForm.syrup => Icons.local_drink_rounded,
-      MedicineForm.injection => Icons.vaccines_rounded,
-      MedicineForm.drops => Icons.water_drop_rounded,
-      MedicineForm.other => Icons.healing_rounded,
-    };
-
-String _unitLabel(MedicineForm f) => switch (f) {
-      MedicineForm.tablet => 'Tablets',
-      MedicineForm.capsule => 'Capsules',
-      MedicineForm.injection => 'Injections',
-      MedicineForm.syrup || MedicineForm.drops || MedicineForm.other => 'Doses',
-    };
-
 // --- Building blocks ----------------------------------------------------------
 
 /// A numbered step on its own white card.
@@ -549,9 +561,10 @@ class _StepCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Container(
+    // Shadow on a DecoratedBox, surface on a Material, so list tiles inside
+    // (the "no end date" switch) can paint their ink on the card.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : Colors.white,
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
@@ -561,43 +574,49 @@ class _StepCard extends StatelessWidget {
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+      child: Material(
+        color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
-                child: Text(
-                  '$step',
-                  style: TextStyle(
-                    color: scheme.onPrimary,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 17,
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+                    child: Text(
+                      '$step',
+                      style: TextStyle(
+                        color: scheme.onPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 17,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+                ],
+              ),
+              if (hint != null) ...[
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 48),
+                  child: Text(
+                    hint!,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+              ],
+              const SizedBox(height: 20),
+              ...children,
             ],
           ),
-          if (hint != null) ...[
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.only(left: 48),
-              child: Text(
-                hint!,
-                style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ),
-          ],
-          const SizedBox(height: 20),
-          ...children,
-        ],
+        ),
       ),
     );
   }
@@ -895,10 +914,16 @@ class _Stepper extends StatelessWidget {
 
 /// Bottom bar: live summary of what will be saved + the save button.
 class _SaveBar extends StatelessWidget {
-  const _SaveBar({required this.summary, required this.saving, required this.onSave});
+  const _SaveBar({
+    required this.summary,
+    required this.saving,
+    required this.label,
+    required this.onSave,
+  });
 
   final String summary;
   final bool saving;
+  final String label;
   final VoidCallback onSave;
 
   @override
@@ -940,7 +965,7 @@ class _SaveBar extends StatelessWidget {
                       child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
                     )
                   : const Icon(Icons.check_rounded),
-              label: const Text('Save medicine'),
+              label: Text(label),
             ),
           ],
         ),

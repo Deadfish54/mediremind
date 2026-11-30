@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round icon for Android 7.x launchers (no adaptive icons before API 26). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#0F766E"
+        android:pathData="M54,4 A50,50 0 1 1 53.99,4 Z" />
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.3"
+        android:scaleY="1.3">
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="45">
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M54,42 L40,42 A12,12 0 0 0 40,66 L54,66 Z" />
+            <path
+                android:fillColor="#99F6E4"
+                android:pathData="M54,42 L68,42 A12,12 0 0 1 68,66 L54,66 Z" />
+        </group>
+        <path
+            android:fillColor="#FBBF24"
+            android:strokeColor="#0F766E"
+            android:strokeWidth="2.5"
+            android:pathData="M71,31 A6.5,6.5 0 1 1 70.99,31 Z" />
+    </group>
+</vector>

@@ -1,0 +1,169 @@
+import 'dart:ui' show Color;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:intl/intl.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../medications/domain/medication.dart';
+import '../../medications/presentation/medicine_labels.dart';
+import '../domain/reminder_planner.dart';
+
+/// Schedules dose reminders as local notifications, so they arrive even
+/// when the app is closed or the phone is offline. The plugin re-registers
+/// them after a reboot (see the boot receiver in AndroidManifest.xml).
+class ReminderService {
+  ReminderService(this._plugin);
+
+  final FlutterLocalNotificationsPlugin _plugin;
+
+  static const _channelId = 'dose_reminders';
+  static const _channelName = 'Dose reminders';
+
+  Future<void>? _init;
+
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  Future<void> _ensureInit() => _init ??= _initialize();
+
+  Future<void> _initialize() async {
+    tzdata.initializeTimeZones();
+    try {
+      final zone = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(zone.identifier));
+    } catch (e) {
+      // Fall back to any zone with the phone's current UTC offset, so
+      // reminders still ring at the right wall-clock time.
+      final offset = DateTime.now().timeZoneOffset;
+      final match = tz.timeZoneDatabase.locations.values.where(
+        (l) => l.currentTimeZone.offset == offset,
+      );
+      if (match.isNotEmpty) tz.setLocalLocation(match.first);
+      debugPrint('Reminders: could not read the time zone ($e); using ${tz.local.name}');
+    }
+    await _plugin.initialize(
+      settings: const InitializationSettings(
+        android: AndroidInitializationSettings('ic_stat_medi'),
+        // Ask on iOS from the "Turn on reminders" banner, not at launch.
+        iOS: DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestSoundPermission: false,
+          requestBadgePermission: false,
+        ),
+      ),
+    );
+  }
+
+  /// Whether the user allows notifications (always true before Android 13).
+  Future<bool> areEnabled() async {
+    await _ensureInit();
+    return await _android?.areNotificationsEnabled() ?? true;
+  }
+
+  /// Shows the system permission prompt. Returns whether it was granted.
+  Future<bool> requestPermission() async {
+    await _ensureInit();
+    final android = _android;
+    if (android != null) return await android.requestNotificationsPermission() ?? false;
+    final ios = _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+    return await ios?.requestPermissions(alert: true, sound: true, badge: true) ?? false;
+  }
+
+  /// Whether reminders can ring at the exact minute (Android 12+ asks the
+  /// user for "Alarms & reminders"); otherwise they may be a few minutes late.
+  Future<bool> canRingOnTime() async {
+    await _ensureInit();
+    return await _android?.canScheduleExactNotifications() ?? true;
+  }
+
+  /// Opens the system "Alarms & reminders" setting for this app.
+  Future<void> requestOnTime() async {
+    await _ensureInit();
+    await _android?.requestExactAlarmsPermission();
+  }
+
+  // --- Scheduling --------------------------------------------------------------
+
+  ({List<Medication> meds, Set<String> handled})? _pending;
+  bool _syncing = false;
+
+  /// Replaces all scheduled reminders with a fresh plan for [meds].
+  /// Calls that arrive while a sync is running are coalesced: only the
+  /// latest state is applied, so plans never interleave.
+  Future<void> sync(List<Medication> meds, {Set<String> handled = const {}}) async {
+    _pending = (meds: meds, handled: handled);
+    if (_syncing) return;
+    _syncing = true;
+    try {
+      while (_pending != null) {
+        final job = _pending!;
+        _pending = null;
+        await _apply(job.meds, job.handled);
+      }
+    } catch (e, st) {
+      debugPrint('Reminders: sync failed: $e\n$st');
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  /// Removes every scheduled reminder (e.g. on sign-out).
+  Future<void> clear() async {
+    _pending = null;
+    await _ensureInit();
+    await _plugin.cancelAll();
+  }
+
+  Future<void> _apply(List<Medication> meds, Set<String> handled) async {
+    await _ensureInit();
+    await _plugin.cancelAll();
+    final plans = ReminderPlanner.plan(meds, DateTime.now(), handled: handled);
+    if (plans.isEmpty) return;
+
+    final mode = await canRingOnTime()
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+
+    for (final p in plans) {
+      final (title, lines) = _texts(p);
+      await _plugin.zonedSchedule(
+        id: p.id,
+        scheduledDate: tz.TZDateTime(tz.local, p.at.year, p.at.month, p.at.day, p.at.hour, p.at.minute),
+        title: title,
+        body: lines.join('\n'),
+        androidScheduleMode: mode,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            _channelId,
+            _channelName,
+            channelDescription: 'Tells you when it is time to take a medicine',
+            importance: Importance.max,
+            priority: Priority.high,
+            category: AndroidNotificationCategory.reminder,
+            color: const Color(0xFF0F766E),
+            styleInformation: BigTextStyleInformation(lines.join('\n')),
+            ticker: title,
+          ),
+          iOS: const DarwinNotificationDetails(interruptionLevel: InterruptionLevel.timeSensitive),
+        ),
+      );
+    }
+  }
+
+  /// "Time for Napa" / "Time for 3 medicines", one line per medicine.
+  static (String, List<String>) _texts(PlannedReminder p) {
+    final time = DateFormat.jm().format(p.at);
+    final meds = p.medications;
+    final title = meds.length == 1 ? 'Time for ${meds.first.name}' : 'Time for ${meds.length} medicines';
+    final lines = [
+      for (final m in meds)
+        meds.length == 1
+            ? 'Take ${MedicineLabels.detail(m)} · $time'
+            : '${m.name}: ${MedicineLabels.detail(m)}',
+    ];
+    return (title, lines);
+  }
+}

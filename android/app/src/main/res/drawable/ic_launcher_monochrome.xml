@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ themed icon: one solid colour, the system tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="45">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,42 L40,42 A12,12 0 0 0 40,66 L54,66 Z" />
+        <path
+            android:fillColor="#99FFFFFF"
+            android:pathData="M55.5,42 L68,42 A12,12 0 0 1 68,66 L55.5,66 Z" />
+    </group>
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M71,31.5 A6,6 0 1 1 70.99,31.5 Z" />
+</vector>
