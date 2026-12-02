@@ -41,6 +41,28 @@ final todayLogsProvider = StreamProvider<List<DoseLog>>((ref) {
   return ref.watch(medicationRepositoryProvider).watchLogsForDay(uid, ref.watch(todayProvider));
 });
 
+/// Every medicine, stopped ones too, for reports.
+final allMedicationsProvider = StreamProvider<List<Medication>>((ref) {
+  final uid = ref.watch(_uidProvider);
+  if (uid == null) return const Stream.empty();
+  return ref.watch(medicationRepositoryProvider).watchAllMedications(uid);
+});
+
+/// How far back reports go, including today.
+const reportDays = 30;
+
+/// Dose logs of the last [reportDays] days.
+final reportLogsProvider = StreamProvider<List<DoseLog>>((ref) {
+  final uid = ref.watch(_uidProvider);
+  if (uid == null) return const Stream.empty();
+  final today = ref.watch(todayProvider);
+  return ref.watch(medicationRepositoryProvider).watchLogsBetween(
+        uid,
+        DateTime(today.year, today.month, today.day - (reportDays - 1)),
+        DateTime(today.year, today.month, today.day + 1),
+      );
+});
+
 /// One row on the Today screen: the medicine plus this dose's current state.
 class TodayDose {
   const TodayDose(this.medication, this.log);

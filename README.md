@@ -65,6 +65,9 @@ flutter test
 | ✅ | Local dose reminders: grouped per time, skip doses already taken, survive reboot, permission banner |
 | ✅ | Offline-safe dose logging, live clock (missed/next update, midnight rollover), large-text layout |
 | ✅ | Voice reminders (Android) in Bangla, English or both: speaks 5 minutes before each dose, also with the app closed; switch, language and sample in the account menu |
+| ✅ | Four tabs (Today, Medicines, Report, Settings) with back-to-Today, kept state and an Add button where medicines are listed |
+| ✅ | Report for 7 or 30 days: percent taken, day-by-day bars, per medicine, missed doses, full days in a row |
+| ✅ | Settings: profile, reminder permissions with one-tap fixes, voice, change password, sign out |
 | ✅ | Backgrounds that follow the day: sunrise, afternoon, sunset and starry night, in light and dark mode, with text contrast checked by tests |
 | ⏳ | Offline cache with Hive (Week 6–7) |
 | ⏳ | QR pairing, caregiver dashboard, FCM missed-dose alerts (Week 4–5, 8) |
@@ -85,11 +88,15 @@ lib/
 │   └── widgets/                  Loading / Error / Empty views, MediBuddy mascot
 └── features/
     ├── auth/                     AppUser model, AuthRepository, login/register/reset screens
-    ├── medications/              Medication, DoseLog, ScheduleLogic, repository, Today + Add Medicine
+    ├── medications/              Medication, DoseLog, ScheduleLogic, repository, Today + Medicines + Add Medicine
+    ├── reminders/                ReminderPlanner, notifications, voice reminders (Kotlin side in android/…/voice)
+    ├── reports/                  AdherenceReport (pure logic) + Report tab
+    ├── settings/                 Settings tab
+    ├── shell/                    AppShell: bottom navigation around the four tabs
     └── scan/                     ML Kit text scanner + MedicineTextParser (box text → name/strength/type)
 test/
-├── unit/                         schedule logic, JSON models, validators, medicine text parser
-└── widget/                       DoseCard, EmptyView, LoginScreen, AddMedicineScreen, MediBuddy
+├── unit/                         schedule logic, reports, reminders, voice, JSON models, validators, text parser
+└── widget/                       all four tabs, DoseCard, LoginScreen, AddMedicineScreen, voice settings, backdrop contrast
 ```
 
 ## Git workflow
@@ -102,6 +109,7 @@ test/
 ## Known issues / next steps
 
 - Google Sign-In not wired up yet (planned with Week 4–5 auth work).
+- Reports work out missed doses from the schedule. Medicines added before the Report tab existed count from their start date.
 - Voice reminders are Android only. Bangla needs the free Bangla voice on the phone (the app offers to add it, and speaks English until then). They need "Alarms & reminders" to be allowed, and stay quiet on silent, in Do Not Disturb and during calls.
 
 ## Credits

@@ -20,9 +20,17 @@ class MedicationRepository {
         );
   }
 
-  Stream<List<DoseLog>> watchLogsForDay(String uid, DateTime day) {
-    final start = DateTime(day.year, day.month, day.day);
-    final end = start.add(const Duration(days: 1));
+  /// Stopped medicines too, so reports can name them.
+  Stream<List<Medication>> watchAllMedications(String uid) => _meds(uid).snapshots().map(
+        (snap) => snap.docs.map((d) => Medication.fromJson(d.id, d.data())).toList(),
+      );
+
+  Stream<List<DoseLog>> watchLogsForDay(String uid, DateTime day) =>
+      watchLogsBetween(uid, day, DateTime(day.year, day.month, day.day + 1));
+
+  /// Logs from the start of [first] up to, not including, the start of [end].
+  Stream<List<DoseLog>> watchLogsBetween(String uid, DateTime first, DateTime end) {
+    final start = DateTime(first.year, first.month, first.day);
     return _logs(uid)
         .where('scheduledAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
         .where('scheduledAt', isLessThan: Timestamp.fromDate(end))
@@ -38,7 +46,7 @@ class MedicationRepository {
 
   /// Soft delete so dose history stays intact.
   Future<void> archiveMedication(String uid, String medId) =>
-      _meds(uid).doc(medId).update({'active': false});
+      _meds(uid).doc(medId).update({'active': false, 'stoppedAt': Timestamp.now()});
 
   /// Sets how many units are left, e.g. after buying a new box.
   Future<void> updateStock(String uid, String medId, int count) =>
@@ -46,7 +54,7 @@ class MedicationRepository {
 
   /// Brings an archived medicine back (Undo after "Stop this medicine").
   Future<void> restoreMedication(String uid, String medId) =>
-      _meds(uid).doc(medId).update({'active': true});
+      _meds(uid).doc(medId).update({'active': true, 'stoppedAt': null});
 
   /// Marks a dose taken and lowers the stock count, atomically.
   ///

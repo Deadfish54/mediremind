@@ -35,6 +35,22 @@ class ScheduleLogic {
     return doses;
   }
 
+  /// The doses of [med] that were really expected on [day], for reports:
+  /// only while its current times applied and before it was stopped.
+  static List<DoseLog> expectedDoses(Medication med, DateTime day) {
+    final d = _dateOnly(day);
+    if (d.isBefore(_dateOnly(med.startDate))) return const [];
+    if (med.endDate != null && d.isAfter(_dateOnly(med.endDate!))) return const [];
+    final until = med.stoppedAt;
+    if (!med.active && until == null) return const []; // no idea when it stopped
+    return [
+      for (final t in med.times)
+        if (!t.onDate(d).isBefore(med.scheduleSince ?? med.startDate) &&
+            (med.active || t.onDate(d).isBefore(until!)))
+          DoseLog(id: DoseLog.idFor(med.id, t.onDate(d)), medId: med.id, scheduledAt: t.onDate(d)),
+    ];
+  }
+
   /// A pending dose becomes missed once [missedAfter] has passed.
   static bool isMissed(DoseLog log, DateTime now) {
     if (log.status != DoseStatus.pending) return log.status == DoseStatus.missed;

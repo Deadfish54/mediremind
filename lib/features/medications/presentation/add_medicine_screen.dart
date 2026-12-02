@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -233,17 +234,21 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final original = widget.medication;
+    final times = _times.toList()..sort();
     final med = Medication(
       id: original?.id ?? '',
       name: _name.text.trim(),
       strength: _strength.text.trim(),
       form: _form,
-      times: _times.toList()..sort(),
+      times: times,
       startDate: _start,
       endDate: _end,
       stockCount: int.parse(_stock.text.trim()),
       unitsPerDose: _unitsPerDose,
       photoUrl: original?.photoUrl,
+      scheduleSince: original != null && listEquals(original.times, times)
+          ? original.scheduleSince
+          : DateTime.now(),
     );
 
     final repo = ref.read(medicationRepositoryProvider);

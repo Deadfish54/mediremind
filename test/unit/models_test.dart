@@ -38,6 +38,30 @@ void main() {
       expect(copy.startDate, DateTime(2026, 11, 1));
       expect(copy.endDate, isNull);
       expect(copy.stockCount, 14);
+      expect(copy.scheduleSince, isNull); // medicines saved by older versions
+      expect(copy.stoppedAt, isNull);
+    });
+
+    test('keeps when the schedule was set and when it was stopped', () {
+      final med = Medication(
+        id: 'm1',
+        name: 'Napa',
+        strength: '',
+        form: MedicineForm.tablet,
+        times: const [DoseTime(8, 0)],
+        startDate: DateTime(2026, 11, 1),
+        scheduleSince: DateTime(2026, 11, 3, 10, 30),
+      );
+      final json = med.toJson();
+      expect(Medication.fromJson('m1', json).scheduleSince, DateTime(2026, 11, 3, 10, 30));
+      // Only the repository writes stoppedAt, so editing can never clear it.
+      expect(json.containsKey('stoppedAt'), isFalse);
+      final stopped = Medication.fromJson('m1', {
+        ...json,
+        'active': false,
+        'stoppedAt': Timestamp.fromDate(DateTime(2026, 11, 20)),
+      });
+      expect(stopped.stoppedAt, DateTime(2026, 11, 20));
     });
   });
 

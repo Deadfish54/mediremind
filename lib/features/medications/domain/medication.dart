@@ -50,6 +50,8 @@ class Medication {
     this.unitsPerDose = 1,
     this.photoUrl,
     this.active = true,
+    this.scheduleSince,
+    this.stoppedAt,
   });
 
   final String id;
@@ -63,6 +65,14 @@ class Medication {
   final int unitsPerDose;
   final String? photoUrl;
   final bool active;
+
+  /// When the current [times] were set. Reports do not expect doses from
+  /// before then, so changing the times never rewrites the past. Null for
+  /// medicines saved before this was recorded.
+  final DateTime? scheduleSince;
+
+  /// When the medicine was stopped (it is then no longer [active]).
+  final DateTime? stoppedAt;
 
   int get dosesPerDay => times.length;
 
@@ -82,6 +92,8 @@ class Medication {
       unitsPerDose: (json['unitsPerDose'] as num?)?.toInt() ?? 1,
       photoUrl: json['photoUrl'] as String?,
       active: json['active'] as bool? ?? true,
+      scheduleSince: _toDate(json['scheduleSince']),
+      stoppedAt: _toDate(json['stoppedAt']),
     );
   }
 
@@ -96,6 +108,8 @@ class Medication {
         'unitsPerDose': unitsPerDose,
         'photoUrl': photoUrl,
         'active': active,
+        'scheduleSince': scheduleSince == null ? null : Timestamp.fromDate(scheduleSince!),
+        // stoppedAt is only written by the repository, when stopping.
       };
 
   Medication copyWith({int? stockCount, bool? active, String? photoUrl}) => Medication(
@@ -110,6 +124,8 @@ class Medication {
         unitsPerDose: unitsPerDose,
         photoUrl: photoUrl ?? this.photoUrl,
         active: active ?? this.active,
+        scheduleSince: scheduleSince,
+        stoppedAt: stoppedAt,
       );
 
   static DateTime? _toDate(Object? v) {
