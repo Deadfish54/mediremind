@@ -10,14 +10,16 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../medications/domain/medication.dart';
 import '../../medications/presentation/medicine_labels.dart';
 import '../domain/reminder_planner.dart';
+import 'voice_reminder_scheduler.dart';
 
 /// Schedules dose reminders as local notifications, so they arrive even
 /// when the app is closed or the phone is offline. The plugin re-registers
 /// them after a reboot (see the boot receiver in AndroidManifest.xml).
 class ReminderService {
-  ReminderService(this._plugin);
+  ReminderService(this._plugin, this._voice);
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final VoiceReminderScheduler _voice;
 
   static const _channelId = 'dose_reminders';
   static const _channelName = 'Dose reminders';
@@ -110,17 +112,21 @@ class ReminderService {
     }
   }
 
-  /// Removes every scheduled reminder (e.g. on sign-out).
-  Future<void> clear() async {
-    _pending = null;
-    await _ensureInit();
-    await _plugin.cancelAll();
-  }
+  /// Removes every scheduled reminder (e.g. on sign-out). Goes through
+  /// [sync] so a plan that is still being applied cannot come back.
+  Future<void> clear() => sync(const []);
 
   Future<void> _apply(List<Medication> meds, Set<String> handled) async {
     await _ensureInit();
     await _plugin.cancelAll();
-    final plans = ReminderPlanner.plan(meds, DateTime.now(), handled: handled);
+    final now = DateTime.now();
+    final plans = ReminderPlanner.plan(meds, now, handled: handled);
+    try {
+      await _voice.replaceAll(plans, now);
+    } catch (e, st) {
+      // The dose notifications below matter more; never lose them over this.
+      debugPrint('Reminders: voice reminders failed: $e\n$st');
+    }
     if (plans.isEmpty) return;
 
     final mode = await canRingOnTime()

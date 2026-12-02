@@ -12,12 +12,18 @@ class PlannedReminder {
   /// Local wall-clock time of the dose.
   final DateTime at;
 
+  /// When Medi speaks about it: [ReminderPlanner.voiceLead] before [at].
+  DateTime get voiceAt => at.subtract(ReminderPlanner.voiceLead);
+
   final List<Medication> medications;
 }
 
 /// Pure planning logic (no plugin, no Firebase) so it is easy to unit test.
 class ReminderPlanner {
   ReminderPlanner._();
+
+  /// How long before a dose the voice reminder speaks.
+  static const voiceLead = Duration(minutes: 5);
 
   /// Android allows at most 500 scheduled alarms per app; stay well below.
   static const maxReminders = 400;

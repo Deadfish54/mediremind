@@ -64,7 +64,8 @@ flutter test
 | ✅ | Undo after Taken/Skip, refill warnings, medicine details: update stock, edit, "Stop this medicine" |
 | ✅ | Local dose reminders: grouped per time, skip doses already taken, survive reboot, permission banner |
 | ✅ | Offline-safe dose logging, live clock (missed/next update, midnight rollover), large-text layout |
-| ⏳ | Bangla TTS for reminders, offline cache with Hive (Week 6–7) |
+| ✅ | Voice reminders (Android): speaks 5 minutes before each dose, also with the app closed; on/off switch in the account menu |
+| ⏳ | Bangla voice for reminders, offline cache with Hive (Week 6–7) |
 | ⏳ | QR pairing, caregiver dashboard, FCM missed-dose alerts (Week 4–5, 8) |
 | ⏳ | Gemini medicine explainer via Cloud Function (Week 9–10) |
 
@@ -100,7 +101,7 @@ test/
 ## Known issues / next steps
 
 - Google Sign-In not wired up yet (planned with Week 4–5 auth work).
-- Today screen generates doses from the schedule; reminders do not fire yet.
+- Voice reminders are in English and Android only; they need "Alarms & reminders" to be allowed, and stay quiet on silent, in Do Not Disturb and during calls.
 
 ## Credits
 

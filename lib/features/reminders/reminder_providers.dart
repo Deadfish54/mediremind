@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,9 +6,17 @@ import '../auth/auth_providers.dart';
 import '../medications/domain/dose_log.dart';
 import '../medications/medication_providers.dart';
 import 'data/reminder_service.dart';
+import 'data/voice_reminder_scheduler.dart';
+
+final voiceReminderSchedulerProvider = Provider<VoiceReminderScheduler>(
+  (ref) => const VoiceReminderScheduler(),
+);
 
 final reminderServiceProvider = Provider<ReminderService>(
-  (ref) => ReminderService(FlutterLocalNotificationsPlugin()),
+  (ref) => ReminderService(
+    FlutterLocalNotificationsPlugin(),
+    ref.watch(voiceReminderSchedulerProvider),
+  ),
 );
 
 /// Keeps scheduled reminders in step with the data. It re-plans whenever
@@ -40,3 +49,24 @@ final remindersEnabledProvider = FutureProvider<bool>(
 final remindersOnTimeProvider = FutureProvider<bool>(
   (ref) => ref.watch(reminderServiceProvider).canRingOnTime(),
 );
+
+/// Whether Medi speaks before each dose (the switch in the account sheet).
+final voiceRemindersEnabledProvider =
+    AsyncNotifierProvider<VoiceRemindersEnabled, bool>(VoiceRemindersEnabled.new);
+
+class VoiceRemindersEnabled extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() => ref.watch(voiceReminderSchedulerProvider).isEnabled();
+
+  /// Flips the switch at once, and back again if it could not be saved.
+  Future<void> set(bool enabled) async {
+    final before = state;
+    state = AsyncData(enabled);
+    try {
+      await ref.read(voiceReminderSchedulerProvider).setEnabled(enabled);
+    } catch (e, st) {
+      debugPrint('Reminders: could not change voice reminders: $e\n$st');
+      state = before;
+    }
+  }
+}

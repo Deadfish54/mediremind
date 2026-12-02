@@ -14,6 +14,7 @@ import '../../../core/widgets/medi_buddy.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/auth_providers.dart';
 import '../../reminders/presentation/reminder_banner.dart';
+import '../../reminders/presentation/voice_reminder_tile.dart';
 import '../../reminders/reminder_providers.dart';
 import '../domain/dose_log.dart';
 import '../domain/schedule_logic.dart';
@@ -267,13 +268,15 @@ String _initials(String? name, String? email) {
 Future<void> _showAccountSheet(BuildContext context, WidgetRef ref, User? user) {
   return showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true, // fits (and scrolls) with large text
+    useSafeArea: true,
     builder: (sheetContext) {
       final theme = Theme.of(sheetContext);
       final scheme = theme.colorScheme;
       final name = (user?.displayName ?? '').trim();
       final email = user?.email ?? '';
       return SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -318,6 +321,7 @@ Future<void> _showAccountSheet(BuildContext context, WidgetRef ref, User? user) 
               const SizedBox(height: 20),
               const Divider(height: 1),
               const SizedBox(height: 8),
+              const VoiceReminderTile(),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.info_outline_rounded, color: scheme.onSurfaceVariant),
