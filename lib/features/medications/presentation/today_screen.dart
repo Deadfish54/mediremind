@@ -9,12 +9,13 @@ import 'package:intl/intl.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/day_part.dart';
 import '../../../core/widgets/brand_backdrop.dart';
 import '../../../core/widgets/medi_buddy.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/auth_providers.dart';
 import '../../reminders/presentation/reminder_banner.dart';
-import '../../reminders/presentation/voice_reminder_tile.dart';
+import '../../reminders/presentation/voice_reminder_settings.dart';
 import '../../reminders/reminder_providers.dart';
 import '../domain/dose_log.dart';
 import '../domain/schedule_logic.dart';
@@ -247,7 +248,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           child: child!,
         );
       },
-      child: AppBackdrop(child: scaffold),
+      child: AppBackdrop(part: DayPart.of(now), child: scaffold),
     );
   }
 }
@@ -321,7 +322,7 @@ Future<void> _showAccountSheet(BuildContext context, WidgetRef ref, User? user) 
               const SizedBox(height: 20),
               const Divider(height: 1),
               const SizedBox(height: 8),
-              const VoiceReminderTile(),
+              const VoiceReminderSettings(),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.info_outline_rounded, color: scheme.onSurfaceVariant),
@@ -447,6 +448,7 @@ class _TodayHeader extends StatelessWidget {
     }
 
     return BrandHeaderBackground(
+      part: DayPart.of(now),
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -463,7 +465,7 @@ class _TodayHeader extends StatelessWidget {
                         Text(
                           DateFormat('EEEE, d MMMM').format(now),
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.8),
+                            color: Colors.white.withValues(alpha: 0.9),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -514,9 +516,9 @@ class _TodayHeader extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
+                  color: AppTheme.onBrandGlass,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
                 ),
                 child: Row(
                   children: [
@@ -764,7 +766,7 @@ class _TodaySkeletonState extends State<_TodaySkeleton> with SingleTickerProvide
                       Container(
                         height: 112,
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
+                          color: AppTheme.onBrandGlass,
                           borderRadius: BorderRadius.circular(24),
                         ),
                       ),

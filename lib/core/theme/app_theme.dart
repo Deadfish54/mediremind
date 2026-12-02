@@ -23,6 +23,9 @@ class AppTheme {
 
   static const radius = 20.0;
 
+  /// Smoked-glass panels on the header scene; dark, so white text stays readable.
+  static const onBrandGlass = Color(0x52041F26);
+
   /// White status-bar icons, for screens with a teal header behind them.
   static const onBrandOverlay = SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,

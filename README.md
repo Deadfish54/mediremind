@@ -64,8 +64,9 @@ flutter test
 | ✅ | Undo after Taken/Skip, refill warnings, medicine details: update stock, edit, "Stop this medicine" |
 | ✅ | Local dose reminders: grouped per time, skip doses already taken, survive reboot, permission banner |
 | ✅ | Offline-safe dose logging, live clock (missed/next update, midnight rollover), large-text layout |
-| ✅ | Voice reminders (Android): speaks 5 minutes before each dose, also with the app closed; on/off switch in the account menu |
-| ⏳ | Bangla voice for reminders, offline cache with Hive (Week 6–7) |
+| ✅ | Voice reminders (Android) in Bangla, English or both: speaks 5 minutes before each dose, also with the app closed; switch, language and sample in the account menu |
+| ✅ | Backgrounds that follow the day: sunrise, afternoon, sunset and starry night, in light and dark mode, with text contrast checked by tests |
+| ⏳ | Offline cache with Hive (Week 6–7) |
 | ⏳ | QR pairing, caregiver dashboard, FCM missed-dose alerts (Week 4–5, 8) |
 | ⏳ | Gemini medicine explainer via Cloud Function (Week 9–10) |
 
@@ -101,7 +102,7 @@ test/
 ## Known issues / next steps
 
 - Google Sign-In not wired up yet (planned with Week 4–5 auth work).
-- Voice reminders are in English and Android only; they need "Alarms & reminders" to be allowed, and stay quiet on silent, in Do Not Disturb and during calls.
+- Voice reminders are Android only. Bangla needs the free Bangla voice on the phone (the app offers to add it, and speaks English until then). They need "Alarms & reminders" to be allowed, and stay quiet on silent, in Do Not Disturb and during calls.
 
 ## Credits
 

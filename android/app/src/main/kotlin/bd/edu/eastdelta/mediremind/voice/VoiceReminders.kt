@@ -15,14 +15,16 @@ data class VoiceReminder(
     val title: String,
     val body: String,
     /** What to say; "{minutes}" is replaced by the time left, e.g. "5 minutes". */
-    val speech: String,
+    val english: String,
+    val bangla: String,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("at", at)
         .put("doseAt", doseAt)
         .put("title", title)
         .put("body", body)
-        .put("speech", speech)
+        .put("english", english)
+        .put("bangla", bangla)
 
     companion object {
         fun fromJson(o: JSONObject) = VoiceReminder(
@@ -30,7 +32,9 @@ data class VoiceReminder(
             doseAt = o.getLong("doseAt"),
             title = o.getString("title"),
             body = o.getString("body"),
-            speech = o.getString("speech"),
+            // Plans saved before Bangla was added only have "speech".
+            english = o.optString("english", o.optString("speech")),
+            bangla = o.optString("bangla"),
         )
 
         fun fromMap(m: Map<String, Any>) = VoiceReminder(
@@ -38,7 +42,8 @@ data class VoiceReminder(
             doseAt = (m.getValue("doseAt") as Number).toLong(),
             title = m.getValue("title") as String,
             body = m.getValue("body") as String,
-            speech = m.getValue("speech") as String,
+            english = m.getValue("english") as String,
+            bangla = m.getValue("bangla") as String,
         )
     }
 }
@@ -52,12 +57,21 @@ object VoiceReminders {
     private const val PREFS = "voice_reminders"
     private const val KEY_PLAN = "plan"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_LANGUAGE = "language"
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
         arm(context)
+    }
+
+    fun language(context: Context): VoiceLanguage =
+        VoiceLanguage.of(prefs(context).getString(KEY_LANGUAGE, null))
+
+    /** Both languages are in the plan, so nothing needs to be scheduled again. */
+    fun setLanguage(context: Context, language: VoiceLanguage) {
+        prefs(context).edit().putString(KEY_LANGUAGE, language.code).apply()
     }
 
     fun replaceAll(context: Context, plan: List<VoiceReminder>) {

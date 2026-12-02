@@ -7,6 +7,7 @@ import '../medications/domain/dose_log.dart';
 import '../medications/medication_providers.dart';
 import 'data/reminder_service.dart';
 import 'data/voice_reminder_scheduler.dart';
+import 'domain/voice_message.dart';
 
 final voiceReminderSchedulerProvider = Provider<VoiceReminderScheduler>(
   (ref) => const VoiceReminderScheduler(),
@@ -50,20 +51,30 @@ final remindersOnTimeProvider = FutureProvider<bool>(
   (ref) => ref.watch(reminderServiceProvider).canRingOnTime(),
 );
 
-/// Whether Medi speaks before each dose (the switch in the account sheet).
-final voiceRemindersEnabledProvider =
-    AsyncNotifierProvider<VoiceRemindersEnabled, bool>(VoiceRemindersEnabled.new);
+/// Whether and in which language Medi speaks (set in the account sheet).
+final voiceSettingsProvider =
+    AsyncNotifierProvider<VoiceSettingsNotifier, VoiceSettings>(VoiceSettingsNotifier.new);
 
-class VoiceRemindersEnabled extends AsyncNotifier<bool> {
+class VoiceSettingsNotifier extends AsyncNotifier<VoiceSettings> {
+  VoiceReminderScheduler get _scheduler => ref.read(voiceReminderSchedulerProvider);
+
   @override
-  Future<bool> build() => ref.watch(voiceReminderSchedulerProvider).isEnabled();
+  Future<VoiceSettings> build() => ref.watch(voiceReminderSchedulerProvider).settings();
 
-  /// Flips the switch at once, and back again if it could not be saved.
-  Future<void> set(bool enabled) async {
+  Future<void> setEnabled(bool enabled) =>
+      _save((s) => s.copyWith(enabled: enabled), () => _scheduler.setEnabled(enabled));
+
+  Future<void> setLanguage(VoiceLanguage language) =>
+      _save((s) => s.copyWith(language: language), () => _scheduler.setLanguage(language));
+
+  /// Shows the choice at once, and takes it back if it could not be saved.
+  Future<void> _save(VoiceSettings Function(VoiceSettings) change, Future<void> Function() save) async {
     final before = state;
-    state = AsyncData(enabled);
+    final current = before.valueOrNull;
+    if (current == null) return; // still loading
+    state = AsyncData(change(current));
     try {
-      await ref.read(voiceReminderSchedulerProvider).setEnabled(enabled);
+      await save();
     } catch (e, st) {
       debugPrint('Reminders: could not change voice reminders: $e\n$st');
       state = before;

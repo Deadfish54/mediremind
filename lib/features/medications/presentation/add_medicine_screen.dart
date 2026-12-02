@@ -275,8 +275,6 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     final customTimes = sortedTimes.where((t) => !_presets.any((p) => p.time == t)).toList();
 
     return AppBackdrop(
-      // Soft teal-grey base so the white step cards stand out.
-      color: scheme.brightness == Brightness.dark ? scheme.surface : const Color(0xFFEDF3F1),
       child: Scaffold(
         backgroundColor: Colors.transparent, // AppBackdrop paints the page
         appBar: AppBar(title: Text(_editing ? 'Edit medicine' : 'Add medicine')),

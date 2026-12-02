@@ -7,19 +7,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import bd.edu.eastdelta.mediremind.R
-import java.util.Locale
 
 /**
  * Shows a heads-up notification and reads it aloud with the phone's own
@@ -29,16 +24,8 @@ class VoiceReminderService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val giveUp = Runnable { finish("timed out") }
 
-    private var tts: TextToSpeech? = null
-    private var ready = false
-    private var focus: AudioFocusRequest? = null
+    private var speaker: VoiceSpeaker? = null
     private var lastStartId = 0
-
-    /** Waiting for the speech engine to start. */
-    private val waiting = ArrayDeque<String>()
-
-    /** Reminders not finished speaking yet. */
-    private var unfinished = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,89 +43,35 @@ class VoiceReminderService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        val speech = intent?.getStringExtra(EXTRA_SPEECH)
+        val english = intent?.getStringExtra(EXTRA_ENGLISH)
         val quietBecause = reasonToStayQuiet()
-        if (speech == null || quietBecause != null) {
-            if (unfinished == 0) finish(quietBecause ?: "nothing to say")
+        if (english == null || quietBecause != null) {
+            if (speaker?.isBusy != true) finish(quietBecause ?: "nothing to say")
             return START_NOT_STICKY
         }
 
-        unfinished++
         handler.removeCallbacks(giveUp)
         handler.postDelayed(giveUp, MAX_SPEAKING_MS)
-        if (ready) {
-            say(speech)
-        } else {
-            waiting.add(speech)
-            if (tts == null) tts = TextToSpeech(this) { status -> handler.post { onEngineStarted(status) } }
-        }
-        return START_NOT_STICKY
-    }
-
-    private fun onEngineStarted(status: Int) {
-        val engine = tts ?: return
-        if (status != TextToSpeech.SUCCESS) {
-            waiting.clear()
-            finish("no speech engine")
-            return
-        }
-        engine.setAudioAttributes(AUDIO)
-        engine.setSpeechRate(0.9f) // a little slower, easier to follow
-        // If English is missing, the engine's default voice is used instead.
-        engine.setLanguage(Locale.US)
-        engine.setOnUtteranceProgressListener(
-            object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                    Log.i(TAG, "speaking")
-                }
-
-                override fun onDone(utteranceId: String?) = done("spoken")
-
-                override fun onStop(utteranceId: String?, interrupted: Boolean) = done("stopped")
-
-                @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) = done("speech failed")
-
-                override fun onError(utteranceId: String?, errorCode: Int) = done("speech failed ($errorCode)")
-
-                private fun done(result: String) {
-                    handler.post { onSpoken(result) }
-                }
-            },
+        val voice = speaker ?: VoiceSpeaker(this) { finish(it.name) }.also { speaker = it }
+        voice.speak(
+            VoiceReminders.language(this).lines(english, intent.getStringExtra(EXTRA_BANGLA).orEmpty()),
+            pauseMs = CHIME_MS, // let the notification's chime finish first
         )
-        ready = true
-        lowerOtherSounds()
-        while (waiting.isNotEmpty()) say(waiting.removeAt(0))
-    }
-
-    private fun say(speech: String) {
-        val engine = tts ?: return
-        // Let the notification's chime finish first.
-        engine.playSilentUtterance(CHIME_MS, TextToSpeech.QUEUE_ADD, null)
-        val queued = engine.speak(speech, TextToSpeech.QUEUE_ADD, null, "dose-$lastStartId")
-        if (queued != TextToSpeech.SUCCESS) handler.post { onSpoken("could not queue speech") }
-    }
-
-    private fun onSpoken(result: String) {
-        unfinished--
-        if (unfinished <= 0) finish(result)
+        return START_NOT_STICKY
     }
 
     /** Stops the service but leaves the notification for the user to read. */
     private fun finish(reason: String) {
         Log.i(TAG, "finished: $reason")
-        unfinished = 0
         handler.removeCallbacks(giveUp)
-        restoreOtherSounds()
         stopForeground(STOP_FOREGROUND_DETACH)
         stopSelf(lastStartId)
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        restoreOtherSounds()
-        tts?.shutdown()
-        tts = null
+        speaker?.shutdown()
+        speaker = null
         releaseWakeLock()
         super.onDestroy()
     }
@@ -164,46 +97,17 @@ class VoiceReminderService : Service() {
         }
     }
 
-    private fun lowerOtherSounds() {
-        val audio = getSystemService(AudioManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(AUDIO)
-                .build()
-                .also { audio.requestAudioFocus(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audio.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        }
-    }
-
-    private fun restoreOtherSounds() {
-        val audio = getSystemService(AudioManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            focus?.let { audio.abandonAudioFocusRequest(it) }
-            focus = null
-        } else {
-            @Suppress("DEPRECATION")
-            audio.abandonAudioFocus(null)
-        }
-    }
-
     companion object {
         private const val TAG = "VoiceReminder"
         private const val CHANNEL_ID = "voice_reminders"
         private const val NOTIFICATION_ID = 900_001 // dose notifications use 1..400
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_BODY = "body"
-        private const val EXTRA_SPEECH = "speech"
+        private const val EXTRA_ENGLISH = "english"
+        private const val EXTRA_BANGLA = "bangla"
         private const val EXTRA_DOSE_AT = "doseAt"
         private const val CHIME_MS = 3_000L
-        private const val MAX_SPEAKING_MS = 90_000L
-
-        /** The alarm volume: media volume is often turned right down. */
-        private val AUDIO: AudioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
+        private const val MAX_SPEAKING_MS = 180_000L
 
         private var wakeLock: PowerManager.WakeLock? = null
 
@@ -215,10 +119,13 @@ class VoiceReminderService : Service() {
                 .also { wakeLock = it }
             lock.acquire(MAX_SPEAKING_MS + 10_000L)
 
+            // Time left, rounded up.
+            val minutes = ((reminder.doseAt - System.currentTimeMillis() + 59_999) / 60_000).coerceAtLeast(1)
             val intent = Intent(context, VoiceReminderService::class.java)
                 .putExtra(EXTRA_TITLE, reminder.title)
                 .putExtra(EXTRA_BODY, reminder.body)
-                .putExtra(EXTRA_SPEECH, reminder.speech.replace("{minutes}", timeLeft(reminder.doseAt)))
+                .putExtra(EXTRA_ENGLISH, reminder.english.replace("{minutes}", englishMinutes(minutes)))
+                .putExtra(EXTRA_BANGLA, reminder.bangla.replace("{minutes}", banglaMinutes(minutes)))
                 .putExtra(EXTRA_DOSE_AT, reminder.doseAt)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -241,12 +148,10 @@ class VoiceReminderService : Service() {
             wakeLock?.let { if (it.isHeld) it.release() }
         }
 
-        /** "5 minutes", rounded up. */
-        private fun timeLeft(doseAt: Long): String {
-            val left = doseAt - System.currentTimeMillis()
-            val minutes = ((left + 59_999) / 60_000).coerceAtLeast(1)
-            return if (minutes == 1L) "1 minute" else "$minutes minutes"
-        }
+        private fun englishMinutes(n: Long) = if (n == 1L) "1 minute" else "$n minutes"
+
+        private fun banglaMinutes(n: Long) =
+            n.toString().map { '০' + (it - '0') }.joinToString("") + " মিনিট"
 
         private fun buildNotification(
             context: Context,

@@ -87,7 +87,7 @@ class _Header extends StatelessWidget {
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 44), // + kBrandWaveHeight below
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 44), // + kBrandSceneHeight below
             child: Column(
               children: [
                 Align(
@@ -114,7 +114,7 @@ class _Header extends StatelessWidget {
                     subtitle!,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyLarge?.copyWith(
-                      color: Colors.white.withValues(alpha: 0.85),
+                      color: Colors.white.withValues(alpha: 0.9),
                     ),
                   ),
                 ],

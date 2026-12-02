@@ -25,14 +25,14 @@ void main() {
   group('VoiceMessage', () {
     test('names the medicine, its strength and how much to take', () {
       expect(
-        VoiceMessage.speech(at(eight, [med('Napa', strength: '500 mg')])),
+        VoiceMessage.english(at(eight, [med('Napa', strength: '500 mg')])),
         "In {minutes}, it's time to take your medicine. Napa, 500 milligrams, 1 tablet.",
       );
     });
 
     test('lists every medicine due at the same time', () {
       expect(
-        VoiceMessage.speech(at(eight, [
+        VoiceMessage.english(at(eight, [
           med('Napa', strength: '500mg', units: 2),
           med('Tusca', strength: '5 mg/5 ml', form: MedicineForm.syrup),
           med('Vitamin D', strength: '1000 IU', form: MedicineForm.capsule),
@@ -45,7 +45,28 @@ void main() {
     });
 
     test('leaves out a missing strength', () {
-      expect(VoiceMessage.speech(at(eight, [med('Napa')])), endsWith('Napa, 1 tablet.'));
+      expect(VoiceMessage.english(at(eight, [med('Napa')])), endsWith('Napa, 1 tablet.'));
+    });
+
+    test('says the same in Bangla, with Bangla numbers and units', () {
+      expect(
+        VoiceMessage.bangla(at(eight, [med('Napa', strength: '500 mg')])),
+        'আর {minutes} পরে আপনার ওষুধ নেওয়ার সময়। Napa, ৫০০ মিলিগ্রাম, ১টি ট্যাবলেট।',
+      );
+      expect(
+        VoiceMessage.bangla(at(eight, [
+          med('Napa', strength: '0.5g', units: 2),
+          med('Tusca', form: MedicineForm.syrup),
+          med('Insulin', strength: '10 IU', form: MedicineForm.injection),
+        ])),
+        'আর {minutes} পরে আপনার ৩টি ওষুধ নেওয়ার সময়। '
+        'Napa, ০.৫ গ্রাম, ২টি ট্যাবলেট। Tusca, ১ ডোজ। Insulin, ১০ ইউনিট, ১টি ইনজেকশন।',
+      );
+    });
+
+    test('samples mention the five minutes in both languages', () {
+      expect(VoiceMessage.sampleEnglish, contains('5 minutes'));
+      expect(VoiceMessage.sampleBangla, contains('৫ মিনিট'));
     });
 
     test('notification gives the real dose time', () {
@@ -66,7 +87,11 @@ void main() {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       messenger.setMockMethodCallHandler(VoiceReminderScheduler.channel, (call) async {
         calls.add(call);
-        return call.method == 'isEnabled' ? false : null;
+        return switch (call.method) {
+          'settings' => {'enabled': true, 'language': 'bn'},
+          'playSample' => 'LANGUAGE_MISSING',
+          _ => null,
+        };
       });
     });
 
@@ -80,6 +105,8 @@ void main() {
       final plan = calls.single.arguments as List;
       expect(plan.single['at'], DateTime(2026, 11, 4, 19, 55).millisecondsSinceEpoch);
       expect(plan.single['doseAt'], eight.millisecondsSinceEpoch);
+      expect(plan.single['english'], contains("it's time to take your medicine"));
+      expect(plan.single['bangla'], contains('ওষুধ নেওয়ার সময়'));
     });
 
     test('a dose just after midnight speaks the evening before', () {
@@ -97,17 +124,29 @@ void main() {
       expect(calls.single.arguments, isEmpty);
     });
 
-    test('reads and saves the on/off choice', () async {
-      expect(await scheduler.isEnabled(), isFalse);
-      await scheduler.setEnabled(true);
-      expect(calls.last.method, 'setEnabled');
-      expect(calls.last.arguments, isTrue);
+    test('reads and saves the choices', () async {
+      final settings = await scheduler.settings();
+      expect(settings.enabled, isTrue);
+      expect(settings.language, VoiceLanguage.bangla);
+      await scheduler.setEnabled(false);
+      expect((calls.last.method, calls.last.arguments), ('setEnabled', false));
+      await scheduler.setLanguage(VoiceLanguage.both);
+      expect((calls.last.method, calls.last.arguments), ('setLanguage', 'both'));
+    });
+
+    test('a sample sends both languages and reports a missing Bangla voice', () async {
+      expect(await scheduler.playSample(VoiceLanguage.bangla), VoiceOutcome.languageMissing);
+      expect(calls.single.arguments, {
+        'language': 'bn',
+        'english': VoiceMessage.sampleEnglish,
+        'bangla': VoiceMessage.sampleBangla,
+      });
     });
 
     test('does nothing where speaking in the background is impossible', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       await scheduler.replaceAll([at(eight, [med('Napa')])], DateTime(2026, 11, 4, 12));
-      expect(await scheduler.isEnabled(), isFalse);
+      expect((await scheduler.settings()).enabled, isFalse);
       expect(calls, isEmpty);
     });
   });
