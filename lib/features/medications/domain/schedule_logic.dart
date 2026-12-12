@@ -79,7 +79,9 @@ class ScheduleLogic {
   }
 
   /// Proposal: warn when stock drops below 5 days.
-  static bool needsRefill(Medication med, {int thresholdDays = 5}) =>
+  static const refillThresholdDays = 5;
+
+  static bool needsRefill(Medication med, {int thresholdDays = refillThresholdDays}) =>
       daysOfStockLeft(med) < thresholdDays;
 
   /// Stock after a dose is taken; never goes below zero.

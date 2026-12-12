@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../medications/medication_providers.dart';
+import 'data/report_sharer.dart';
 import 'domain/adherence_report.dart';
+
+final reportSharerProvider = Provider<ReportSharer>((ref) => const ReportSharer());
 
 /// The report for the last N days. Waits for both medicines and logs, so
 /// doses never flash as missed while the logs are still loading.

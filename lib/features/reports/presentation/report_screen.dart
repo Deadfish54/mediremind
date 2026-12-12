@@ -7,8 +7,10 @@ import '../../../core/theme/day_part.dart';
 import '../../../core/widgets/brand_page.dart';
 import '../../../core/widgets/medi_buddy.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../auth/auth_providers.dart';
 import '../../medications/medication_providers.dart';
 import '../domain/adherence_report.dart';
+import '../domain/report_text.dart';
 import '../report_providers.dart';
 import 'day_bars.dart';
 
@@ -26,6 +28,28 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
 
   /// Days back from today; null until a day is tapped.
   int? _selectedBack;
+
+  /// Opens the share sheet; where that is not possible, copies the report.
+  Future<void> _share(AdherenceReport report) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final sharer = ref.read(reportSharerProvider);
+    final (:subject, :text) = ReportText.build(
+      report: report,
+      patientName: ref.read(authStateProvider).valueOrNull?.displayName,
+      now: ref.read(nowProvider),
+    );
+    var shared = false;
+    try {
+      shared = await sharer.share(subject: subject, text: text);
+    } catch (e, st) {
+      debugPrint('Report: share failed: $e\n$st');
+    }
+    if (shared) return;
+    await sharer.copy(text);
+    messenger.showSnackBar(const SnackBar(
+      content: Text('Report copied. Paste it into a message to your doctor.'),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +105,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                     ),
                   )
                 else ...[
-                  _Summary(report: report, days: _days),
+                  _Summary(report: report, days: _days, onShare: () => _share(report)),
                   const SizedBox(height: 16),
                   _DailyCard(
                     report: report,
@@ -130,10 +154,11 @@ class _RangePicker extends StatelessWidget {
 }
 
 class _Summary extends StatelessWidget {
-  const _Summary({required this.report, required this.days});
+  const _Summary({required this.report, required this.days, required this.onShare});
 
   final AdherenceReport report;
   final int days;
+  final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -188,6 +213,13 @@ class _Summary extends StatelessWidget {
                   label: streak >= days ? 'All $days days complete' : '$streak full days in a row',
                 ),
             ],
+          ),
+          const SizedBox(height: 18),
+          FilledButton.tonalIcon(
+            key: const Key('report_share'),
+            onPressed: onShare,
+            icon: const Icon(Icons.share_rounded),
+            label: const Text('Share with doctor'),
           ),
         ],
       ),

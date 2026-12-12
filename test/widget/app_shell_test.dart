@@ -15,11 +15,30 @@ import 'package:mediremind/features/medications/medication_providers.dart';
 import 'package:mediremind/features/reminders/data/voice_reminder_scheduler.dart';
 import 'package:mediremind/features/reminders/domain/voice_message.dart';
 import 'package:mediremind/features/reminders/reminder_providers.dart';
+import 'package:mediremind/features/reports/data/report_sharer.dart';
+import 'package:mediremind/features/reports/report_providers.dart';
 import 'package:mediremind/features/reports/presentation/day_bars.dart';
 
 class FakeRepo implements MedicationRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class FakeSharer extends ReportSharer {
+  FakeSharer({required this.canShare});
+
+  final bool canShare;
+  String? shared;
+  String? copied;
+
+  @override
+  Future<bool> share({required String subject, required String text}) async {
+    if (canShare) shared = text;
+    return canShare;
+  }
+
+  @override
+  Future<void> copy(String text) async => copied = text;
 }
 
 class FakeVoice extends VoiceReminderScheduler {
@@ -68,6 +87,7 @@ Future<void> pumpApp(
   bool notifications = true,
   double textScale = 1,
   Size size = const Size(411, 1600),
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -89,6 +109,7 @@ Future<void> pumpApp(
       remindersEnabledProvider.overrideWith((ref) async => notifications),
       remindersOnTimeProvider.overrideWith((ref) async => true),
       voiceReminderSchedulerProvider.overrideWithValue(FakeVoice()),
+      ...overrides,
     ],
     child: MaterialApp.router(
       theme: AppTheme.light,
@@ -200,6 +221,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('in 30 days'), findsOneWidget);
     expect(find.byKey(const Key('report_show_all')), findsOneWidget);
+  });
+
+  group('share with doctor', () {
+    Future<FakeSharer> share(WidgetTester tester, {required bool canShare}) async {
+      final sharer = FakeSharer(canShare: canShare);
+      await pumpApp(tester, overrides: [reportSharerProvider.overrideWithValue(sharer)]);
+      await open(tester, 'Report');
+      await tester.tap(find.byKey(const Key('report_share')));
+      await tester.pumpAndSettle();
+      return sharer;
+    }
+
+    testWidgets('sends the report to the share sheet', (tester) async {
+      final sharer = await share(tester, canShare: true);
+      expect(sharer.shared, contains('Doses taken: 19 of 20 (95%)'));
+      expect(sharer.copied, isNull);
+      expect(find.textContaining('Report copied'), findsNothing);
+    });
+
+    testWidgets('copies it where there is no share sheet', (tester) async {
+      final sharer = await share(tester, canShare: false);
+      expect(sharer.copied, contains('Missed doses'));
+      expect(find.text('Report copied. Paste it into a message to your doctor.'), findsOneWidget);
+    });
   });
 
   testWidgets('settings: shows what is off and offers to fix it', (tester) async {

@@ -1,5 +1,3 @@
-import 'dart:ui' show Color;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -7,9 +5,12 @@ import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../medications/domain/dose_log.dart';
 import '../../medications/domain/medication.dart';
 import '../../medications/presentation/medicine_labels.dart';
+import '../domain/reminder_payload.dart';
 import '../domain/reminder_planner.dart';
+import 'reminder_notifications.dart';
 import 'voice_reminder_scheduler.dart';
 
 /// Schedules dose reminders as local notifications, so they arrive even
@@ -20,9 +21,6 @@ class ReminderService {
 
   final FlutterLocalNotificationsPlugin _plugin;
   final VoiceReminderScheduler _voice;
-
-  static const _channelId = 'dose_reminders';
-  static const _channelName = 'Dose reminders';
 
   Future<void>? _init;
 
@@ -48,7 +46,7 @@ class ReminderService {
     }
     await _plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('ic_stat_medi'),
+        android: AndroidInitializationSettings(ReminderNotifications.icon),
         // Ask on iOS from the "Turn on reminders" banner, not at launch.
         iOS: DarwinInitializationSettings(
           requestAlertPermission: false,
@@ -56,6 +54,8 @@ class ReminderService {
           requestBadgePermission: false,
         ),
       ),
+      // "Remind me in 10 min", tapped while the app may be closed.
+      onDidReceiveBackgroundNotificationResponse: onReminderAction,
     );
   }
 
@@ -118,44 +118,62 @@ class ReminderService {
 
   Future<void> _apply(List<Medication> meds, Set<String> handled) async {
     await _ensureInit();
-    await _plugin.cancelAll();
     final now = DateTime.now();
     final plans = ReminderPlanner.plan(meds, now, handled: handled);
+    final refills = ReminderPlanner.planRefills(meds, now);
     try {
       await _voice.replaceAll(plans, now);
     } catch (e, st) {
       // The dose notifications below matter more; never lose them over this.
       debugPrint('Reminders: voice reminders failed: $e\n$st');
     }
-    if (plans.isEmpty) return;
+
+    // Snoozed reminders were set from a notification, not from the plan:
+    // keep those that still matter, then rebuild everything else.
+    final activeMedIds = {for (final m in meds) if (m.active) m.id};
+    final snoozes = [
+      for (final p in await _plugin.pendingNotificationRequests())
+        if (ReminderNotifications.isSnooze(p.id))
+          if (ReminderPayload.tryParse(p.payload) case final payload?
+              when payload.keepAfterReplan(activeMedIds: activeMedIds, handled: handled, now: now))
+            (id: p.id, payload: payload),
+    ];
+    await _plugin.cancelAll();
 
     final mode = await canRingOnTime()
         ? AndroidScheduleMode.exactAllowWhileIdle
         : AndroidScheduleMode.inexactAllowWhileIdle;
+    tz.TZDateTime local(DateTime d) => tz.TZDateTime(tz.local, d.year, d.month, d.day, d.hour, d.minute);
 
     for (final p in plans) {
       final (title, lines) = _texts(p);
       await _plugin.zonedSchedule(
         id: p.id,
-        scheduledDate: tz.TZDateTime(tz.local, p.at.year, p.at.month, p.at.day, p.at.hour, p.at.minute),
+        scheduledDate: local(p.at),
         title: title,
         body: lines.join('\n'),
         androidScheduleMode: mode,
-        notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(
-            _channelId,
-            _channelName,
-            channelDescription: 'Tells you when it is time to take a medicine',
-            importance: Importance.max,
-            priority: Priority.high,
-            category: AndroidNotificationCategory.reminder,
-            color: const Color(0xFF0F766E),
-            styleInformation: BigTextStyleInformation(lines.join('\n')),
-            ticker: title,
-          ),
-          iOS: const DarwinNotificationDetails(interruptionLevel: InterruptionLevel.timeSensitive),
-        ),
+        notificationDetails: ReminderNotifications.dose(title, lines),
+        payload: ReminderPayload(
+          title: title,
+          lines: lines,
+          doseIds: [for (final m in p.medications) DoseLog.idFor(m.id, p.at)],
+          medIds: [for (final m in p.medications) m.id],
+        ).encode(),
       );
+    }
+    for (final (i, r) in refills.indexed) {
+      await _plugin.zonedSchedule(
+        id: ReminderNotifications.refillIdBase + i,
+        scheduledDate: local(r.at),
+        title: r.title,
+        body: r.body,
+        androidScheduleMode: mode,
+        notificationDetails: ReminderNotifications.refill(r.body),
+      );
+    }
+    for (final s in snoozes) {
+      await scheduleReminder(_plugin, s.id, s.payload);
     }
   }
 

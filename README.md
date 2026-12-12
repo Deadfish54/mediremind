@@ -67,6 +67,8 @@ flutter test
 | ✅ | Voice reminders (Android) in Bangla, English or both: speaks 5 minutes before each dose, also with the app closed; switch, language and sample in the account menu |
 | ✅ | Four tabs (Today, Medicines, Report, Settings) with back-to-Today, kept state and an Add button where medicines are listed |
 | ✅ | Report for 7 or 30 days: percent taken, day-by-day bars, per medicine, missed doses, full days in a row |
+| ✅ | Share the report with a doctor (WhatsApp, email, SMS...); copied instead where sharing is not possible |
+| ✅ | Refill reminders when a medicine is running low, and "Remind me in 10 min" on dose reminders (works with the app closed) |
 | ✅ | Settings: profile, reminder permissions with one-tap fixes, voice, change password, sign out |
 | ✅ | Backgrounds that follow the day: sunrise, afternoon, sunset and starry night, in light and dark mode, with text contrast checked by tests |
 | ⏳ | Offline cache with Hive (Week 6–7) |
