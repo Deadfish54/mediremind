@@ -1,30 +1,35 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
 import '../domain/medicine_text_parser.dart';
 
 /// Reads printed text from a photo. Behind an interface so tests and the
-/// UI never depend on ML Kit directly.
+/// UI never depend on a specific OCR engine.
 abstract class TextScanner {
   Future<List<OcrLine>> readLines(String imagePath);
 }
 
-/// Google ML Kit on-device text recognition (Latin script).
-/// Works offline, nothing is uploaded.
-class MlKitTextScanner implements TextScanner {
+/// On-device text recognition through each phone's own engine:
+/// Google ML Kit on Android, Apple Vision on iPhone (see MainActivity.kt and
+/// AppDelegate.swift). Works offline, nothing is uploaded.
+///
+/// Apple Vision is used on iOS because ML Kit has no build for Apple Silicon
+/// iPhone simulators, which stopped the app from running there at all.
+class NativeTextScanner implements TextScanner {
+  static const _channel = MethodChannel('mediremind/ocr');
+
   @override
   Future<List<OcrLine>> readLines(String imagePath) async {
-    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
-    try {
-      final result = await recognizer.processImage(InputImage.fromFilePath(imagePath));
-      return [
-        for (final block in result.blocks)
-          for (final line in block.lines) OcrLine(line.text, line.boundingBox.height),
-      ];
-    } finally {
-      await recognizer.close();
-    }
+    final raw = await _channel.invokeListMethod<Object?>('readLines', {'path': imagePath});
+    return [
+      for (final item in raw ?? const <Object?>[])
+        if (item is Map)
+          OcrLine(
+            (item['text'] as String?) ?? '',
+            ((item['height'] as num?) ?? 0).toDouble(),
+          ),
+    ];
   }
 }
 
-final textScannerProvider = Provider<TextScanner>((ref) => MlKitTextScanner());
+final textScannerProvider = Provider<TextScanner>((ref) => NativeTextScanner());

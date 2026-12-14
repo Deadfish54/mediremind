@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>MediRemind uses the camera to scan a medicine box and fill in its name for you.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>MediRemind lets you pick a photo of a medicine to scan its name.</string>
 </dict>
 </plist>

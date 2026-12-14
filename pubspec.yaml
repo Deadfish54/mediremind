@@ -24,7 +24,6 @@ dependencies:
 
   # Scan to add: camera / gallery + on-device text recognition
   image_picker: ^1.2.0
-  google_mlkit_text_recognition: ^0.17.0
 
   # Dose reminders: scheduled local notifications in the phone's time zone
   flutter_local_notifications: ^23.0.4
