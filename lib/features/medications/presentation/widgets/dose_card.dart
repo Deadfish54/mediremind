@@ -5,6 +5,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../domain/dose_log.dart';
 import '../../domain/medication.dart';
 import '../medicine_labels.dart';
+import 'refill_strip.dart';
 
 /// One dose on the Today screen. The "Taken" button is the biggest target
 /// on the card, per the proposal's elderly-friendly design rules. Tapping
@@ -65,7 +66,6 @@ class DoseCard extends StatelessWidget {
       style: FilledButton.styleFrom(
         minimumSize: const Size(112, 52),
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        backgroundColor: missed ? AppTheme.coral : null,
       ),
       onPressed: onTaken,
       icon: const Icon(Icons.check_rounded),
@@ -85,6 +85,7 @@ class DoseCard extends StatelessWidget {
               )
             : theme.cardTheme.color,
         borderRadius: radius,
+        boxShadow: AppTheme.cardShadow(scheme.brightness),
         border: Border.all(
           color: missed ? AppTheme.coral : scheme.outlineVariant.withValues(alpha: 0.5),
           width: missed ? 1.5 : 1,
@@ -148,11 +149,13 @@ class DoseCard extends StatelessWidget {
                                   children: [
                                     Icon(Icons.schedule_rounded, size: 18, color: scheme.onSurfaceVariant),
                                     const SizedBox(width: 4),
-                                    Text(
-                                      time,
-                                      style: theme.textTheme.bodyMedium?.copyWith(
-                                        color: scheme.onSurface,
-                                        fontWeight: FontWeight.w700,
+                                    Flexible(
+                                      child: Text(
+                                        time,
+                                        style: theme.textTheme.bodyMedium?.copyWith(
+                                          color: scheme.onSurface,
+                                          fontWeight: FontWeight.w700,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -191,7 +194,7 @@ class DoseCard extends StatelessWidget {
                 ],
                 if (refill != null && !skipped) ...[
                   const SizedBox(height: 12),
-                  _RefillStrip(key: const Key('refill_warning'), label: refill),
+                  RefillStrip(key: const Key('refill_warning'), label: refill),
                 ],
               ],
             ),
@@ -240,39 +243,6 @@ class _StatusPill extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 14),
-      ),
-    );
-  }
-}
-
-/// Full-width amber strip at the bottom of a card: "Refill soon · 3 days left".
-class _RefillStrip extends StatelessWidget {
-  const _RefillStrip({super.key, required this.label});
-  final String label;
-
-  static const _amber = Color(0xFFB45309); // amber-700: readable on white
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final fg = dark ? const Color(0xFFFBBF24) : _amber;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: fg.withValues(alpha: dark ? 0.14 : 0.10),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.inventory_2_rounded, size: 18, color: fg),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 15),
-            ),
-          ),
-        ],
       ),
     );
   }

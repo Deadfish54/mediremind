@@ -23,6 +23,17 @@ class AppTheme {
 
   static const radius = 20.0;
 
+  /// A soft lift for cards; dark mode separates them by colour instead.
+  static List<BoxShadow> cardShadow(Brightness brightness) => brightness == Brightness.dark
+      ? const []
+      : const [
+          BoxShadow(color: Color(0x0F0B3B38), blurRadius: 18, offset: Offset(0, 6)),
+          BoxShadow(color: Color(0x0A0B3B38), blurRadius: 4, offset: Offset(0, 1)),
+        ];
+
+  /// Smoked-glass panels on the header scene; dark, so white text stays readable.
+  static const onBrandGlass = Color(0x52041F26);
+
   /// White status-bar icons, for screens with a teal header behind them.
   static const onBrandOverlay = SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -203,6 +214,26 @@ class AppTheme {
           minimumSize: const Size(0, 56),
           textStyle: const TextStyle(fontFamily: fontFamily, fontSize: 15, fontWeight: FontWeight.w700),
         ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        height: 76,
+        elevation: 0,
+        backgroundColor: isDark ? scheme.surfaceContainer : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: scheme.primary.withValues(alpha: 0.14),
+        iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+              size: 26,
+              color: states.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant,
+            )),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 14,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            color: selected ? scheme.primary : scheme.onSurfaceVariant,
+          );
+        }),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,

@@ -43,3 +43,5 @@ emu_out.txt
 devices_tmp.txt
 
 github_push.bat
+# Widget Preview related
+.widget_preview/

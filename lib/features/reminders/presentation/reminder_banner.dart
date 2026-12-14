@@ -48,7 +48,7 @@ class ReminderBanner extends ConsumerWidget {
         icon: Icons.alarm_rounded,
         color: AppTheme.amber,
         title: 'Get reminders on time',
-        message: 'Allow "Alarms & reminders" so Medi rings at the exact minute.',
+        message: 'Allow "Alarms & reminders" so Medi rings on time and can speak to you.',
         action: 'Allow',
         // Opens system settings; Today re-checks when the app comes back.
         onPressed: service.requestOnTime,

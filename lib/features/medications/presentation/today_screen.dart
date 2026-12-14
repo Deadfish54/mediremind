@@ -1,6 +1,3 @@
-import 'dart:math' as math;
-
-import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,12 +6,13 @@ import 'package:intl/intl.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/day_part.dart';
 import '../../../core/widgets/brand_backdrop.dart';
+import '../../../core/widgets/brand_page.dart';
 import '../../../core/widgets/medi_buddy.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../auth/auth_providers.dart';
 import '../../reminders/presentation/reminder_banner.dart';
-import '../../reminders/reminder_providers.dart';
 import '../domain/dose_log.dart';
 import '../domain/schedule_logic.dart';
 import '../medication_providers.dart';
@@ -29,35 +27,6 @@ class TodayScreen extends ConsumerStatefulWidget {
 }
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
-  final _scroll = ScrollController();
-
-  /// True once the teal header has scrolled out from under the status bar.
-  final _scrolled = ValueNotifier(false);
-
-  /// Re-checks reminder permissions (the user may have changed them in
-  /// Settings) and re-plans reminders whenever the app comes back.
-  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
-    onResume: () => ref
-      ..invalidate(remindersEnabledProvider)
-      ..invalidate(remindersOnTimeProvider)
-      ..invalidate(reminderSyncProvider),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() => _scrolled.value = _scroll.offset > 140);
-    _lifecycle; // start listening
-  }
-
-  @override
-  void dispose() {
-    _lifecycle.dispose();
-    _scroll.dispose();
-    _scrolled.dispose();
-    super.dispose();
-  }
-
   /// Confirms a dose action at once, with Undo. Firestore applies writes to
   /// its local cache immediately and syncs later (offline too), so we do not
   /// wait for the server; we only speak up if the write actually fails.
@@ -87,87 +56,89 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   Widget build(BuildContext context) {
     final dosesAsync = ref.watch(todayDosesProvider);
     final now = ref.watch(nowProvider); // ticks, so "missed" and "next" stay current
+    final part = DayPart.of(now);
     final user = ref.watch(authStateProvider).valueOrNull;
     final uid = user?.uid;
     final firstName = (user?.displayName ?? '').trim().split(' ').first;
-    final scheme = Theme.of(context).colorScheme;
-    final topInset = MediaQuery.paddingOf(context).top;
 
-    // The empty state has its own big "Add a medicine" button, so the FAB
-    // only appears once there is a list to add to.
-    final hasDoses = dosesAsync.valueOrNull?.isNotEmpty ?? false;
+    Widget plain(Widget child, SystemUiOverlayStyle overlay) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlay,
+          child: AppBackdrop(
+            part: part,
+            child: Material(
+              type: MaterialType.transparency,
+              child: SizedBox.expand(child: child),
+            ),
+          ),
+        );
 
-    final scaffold = Scaffold(
-      backgroundColor: Colors.transparent, // AppBackdrop paints the page
-      floatingActionButton: hasDoses
-          ? FloatingActionButton.extended(
-              onPressed: () => context.push(AppRoutes.addMedicine),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add medicine'),
-            )
-          : null,
-      body: dosesAsync.when(
-        loading: () => const _TodaySkeleton(),
-        error: (e, st) {
-          debugPrint('Today: failed to load medicines: $e\n$st');
-          return ErrorView(
+    return dosesAsync.when(
+      loading: () => plain(const _TodaySkeleton(), AppTheme.onBrandOverlay),
+      error: (e, st) {
+        debugPrint('Today: failed to load medicines: $e\n$st');
+        return plain(
+          ErrorView(
             message: 'We could not load your medicines. '
                 'Check your internet connection and try again.',
             onRetry: () => ref.invalidate(medicationsProvider),
+          ),
+          Theme.of(context).appBarTheme.systemOverlayStyle!,
+        );
+      },
+      data: (doses) {
+        final repo = ref.read(medicationRepositoryProvider);
+
+        void markTaken(String uid, TodayDose d) {
+          HapticFeedback.mediumImpact();
+          _confirm(
+            '${d.medication.name} marked as taken',
+            repo.markTaken(uid, d.log, d.medication),
+            () => repo.undoDose(uid, d.log, d.medication, restoreStock: true),
           );
-        },
-        data: (doses) {
-          final repo = ref.read(medicationRepositoryProvider);
+        }
 
-          void markTaken(String uid, TodayDose d) {
-            HapticFeedback.mediumImpact();
-            _confirm(
-              '${d.medication.name} marked as taken',
-              repo.markTaken(uid, d.log, d.medication),
-              () => repo.undoDose(uid, d.log, d.medication, restoreStock: true),
-            );
-          }
+        void markSkipped(String uid, TodayDose d) {
+          HapticFeedback.selectionClick();
+          _confirm(
+            '${d.medication.name} skipped',
+            repo.markSkipped(uid, d.log),
+            () => repo.undoDose(uid, d.log, d.medication, restoreStock: false),
+          );
+        }
 
-          void markSkipped(String uid, TodayDose d) {
-            HapticFeedback.selectionClick();
-            _confirm(
-              '${d.medication.name} skipped',
-              repo.markSkipped(uid, d.log),
-              () => repo.undoDose(uid, d.log, d.medication, restoreStock: false),
-            );
-          }
+        final hasMedicines = ref.watch(medicationsProvider).valueOrNull?.isNotEmpty ?? false;
 
-          final groups = _groupByPartOfDay(doses);
-
-          return LayoutBuilder(
-            builder: (context, constraints) {
-              // Centre the content at 720dp on tablets / landscape.
-              final side = math.max(16.0, (constraints.maxWidth - 720) / 2);
-              final scrollView = CustomScrollView(
-                controller: _scroll,
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: _TodayHeader(
-                      firstName: firstName,
-                      doses: doses,
-                      now: now,
-                      horizontalPadding: side,
-                      onAccount: () => _showAccountSheet(context, ref, user),
-                    ),
-                  ),
-                  if (doses.isNotEmpty)
-                    SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: side),
-                      sliver: const SliverToBoxAdapter(child: ReminderBanner()),
-                    ),
-                  if (doses.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: EmptyView(
+        return BrandPage(
+          part: part,
+          header: (side) => _TodayHeader(
+            firstName: firstName,
+            doses: doses,
+            hasMedicines: hasMedicines,
+            now: now,
+            horizontalPadding: side,
+            onAccount: () => context.go(AppRoutes.settings),
+          ),
+          slivers: (side) => [
+            if (hasMedicines)
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: side),
+                sliver: const SliverToBoxAdapter(child: ReminderBanner()),
+              ),
+            if (doses.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: hasMedicines
+                    ? const EmptyView(
+                        icon: Icons.event_available_rounded,
+                        title: 'Nothing to take today',
+                        subtitle: 'Enjoy your day. Your next doses will show here.',
+                        illustration: MediBuddy(size: 130),
+                      )
+                    : EmptyView(
                         icon: Icons.medication_outlined,
                         title: 'No medicines yet',
                         subtitle: 'Add your first medicine and we will remind you on time.',
-                        illustration: const MediBuddy(size: 150),
+                        illustration: const MediBuddy(size: 130),
                         action: FilledButton.icon(
                           style: FilledButton.styleFrom(minimumSize: const Size(240, 56)),
                           onPressed: () => context.push(AppRoutes.addMedicine),
@@ -175,202 +146,38 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           label: const Text('Add a medicine'),
                         ),
                       ),
-                    )
-                  else
-                    for (final group in groups) ...[
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(side, 24, side, 12),
-                        sliver: SliverToBoxAdapter(child: _SectionHeader(group: group)),
-                      ),
-                      SliverPadding(
-                        padding: EdgeInsets.symmetric(horizontal: side),
-                        sliver: SliverList.separated(
-                          itemCount: group.doses.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 12),
-                          itemBuilder: (context, i) {
-                            final d = group.doses[i];
-                            return DoseCard(
-                              medication: d.medication,
-                              log: d.log,
-                              isMissed: ScheduleLogic.isMissed(d.log, now),
-                              onTaken: uid == null ? null : () => markTaken(uid, d),
-                              onSkip: uid == null ? null : () => markSkipped(uid, d),
-                              onOpen: () => showMedicineSheet(context, ref, uid, d.medication),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  const SliverToBoxAdapter(child: SizedBox(height: 110)),
-                ],
-              );
-
-              // Once the header scrolls away, a solid strip keeps the
-              // status bar readable over the cards.
-              return Stack(
-                children: [
-                  scrollView,
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: topInset,
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: _scrolled,
-                      builder: (context, scrolled, _) => IgnorePointer(
-                        child: AnimatedOpacity(
-                          opacity: scrolled ? 1 : 0,
-                          duration: const Duration(milliseconds: 200),
-                          child: ColoredBox(color: scheme.surface),
-                        ),
-                      ),
-                    ),
+              )
+            else
+              for (final group in _groupByPartOfDay(doses)) ...[
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(side, 24, side, 12),
+                  sliver: SliverToBoxAdapter(child: _SectionHeader(group: group)),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  sliver: SliverList.separated(
+                    itemCount: group.doses.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (context, i) {
+                      final d = group.doses[i];
+                      return DoseCard(
+                        medication: d.medication,
+                        log: d.log,
+                        isMissed: ScheduleLogic.isMissed(d.log, now),
+                        onTaken: uid == null ? null : () => markTaken(uid, d),
+                        onSkip: uid == null ? null : () => markSkipped(uid, d),
+                        onOpen: () => showMedicineSheet(context, ref, uid, d.medication),
+                      );
+                    },
                   ),
-                ],
-              );
-            },
-          );
-        },
-      ),
-    );
-
-    // White status-bar icons over the teal header, dark ones otherwise.
-    return ValueListenableBuilder<bool>(
-      valueListenable: _scrolled,
-      builder: (context, scrolled, child) {
-        // Loading shows a teal skeleton header too; only the error view is plain.
-        final overBrand = !dosesAsync.hasError && !scrolled;
-        final appBarStyle = Theme.of(context).appBarTheme.systemOverlayStyle!;
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: overBrand ? AppTheme.onBrandOverlay : appBarStyle,
-          child: child!,
+                ),
+              ],
+            const SliverToBoxAdapter(child: SizedBox(height: 110)), // clear of the Add button
+          ],
         );
       },
-      child: AppBackdrop(child: scaffold),
     );
   }
-}
-
-// ---------------------------------------------------------------------------
-// Account sheet: who is signed in, about, and sign out (with confirmation).
-// ---------------------------------------------------------------------------
-
-String _initials(String? name, String? email) {
-  final words = (name ?? '').trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-  if (words.isNotEmpty) {
-    return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
-  }
-  final e = (email ?? '').trim();
-  return e.isEmpty ? '?' : e.characters.first.toUpperCase();
-}
-
-Future<void> _showAccountSheet(BuildContext context, WidgetRef ref, User? user) {
-  return showModalBottomSheet<void>(
-    context: context,
-    builder: (sheetContext) {
-      final theme = Theme.of(sheetContext);
-      final scheme = theme.colorScheme;
-      final name = (user?.displayName ?? '').trim();
-      final email = user?.email ?? '';
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: scheme.primaryContainer,
-                    foregroundColor: scheme.onPrimaryContainer,
-                    child: Text(
-                      _initials(name, email),
-                      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name.isEmpty ? 'Your account' : name,
-                          style: theme.textTheme.titleLarge,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (email.isNotEmpty)
-                          Text(
-                            email,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              const Divider(height: 1),
-              const SizedBox(height: 8),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.info_outline_rounded, color: scheme.onSurfaceVariant),
-                title: const Text('About MediRemind'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  showAboutDialog(
-                    context: context,
-                    applicationName: 'MediRemind',
-                    applicationIcon: const MediBuddy(size: 56),
-                    applicationLegalese: 'Medicine reminders for elderly patients and '
-                        'their families.\nCSE 464, East Delta University.',
-                  );
-                },
-              ),
-              ListTile(
-                key: const Key('sign_out'),
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.logout_rounded, color: scheme.error),
-                title: Text('Sign out', style: TextStyle(color: scheme.error)),
-                onTap: () async {
-                  final confirmed = await showDialog<bool>(
-                    context: sheetContext,
-                    builder: (dialogContext) => AlertDialog(
-                      icon: Icon(Icons.logout_rounded, color: scheme.error),
-                      title: const Text('Sign out?'),
-                      content: const Text(
-                        'You will need your email and password to sign back in.',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(dialogContext, false),
-                          child: const Text('Cancel'),
-                        ),
-                        TextButton(
-                          style: TextButton.styleFrom(foregroundColor: scheme.error),
-                          onPressed: () => Navigator.pop(dialogContext, true),
-                          child: const Text('Sign out'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (confirmed != true) return;
-                  if (sheetContext.mounted) Navigator.pop(sheetContext);
-                  await ref.read(authRepositoryProvider).signOut();
-                },
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -381,6 +188,7 @@ class _TodayHeader extends StatelessWidget {
   const _TodayHeader({
     required this.firstName,
     required this.doses,
+    required this.hasMedicines,
     required this.now,
     required this.horizontalPadding,
     required this.onAccount,
@@ -388,6 +196,7 @@ class _TodayHeader extends StatelessWidget {
 
   final String firstName;
   final List<TodayDose> doses;
+  final bool hasMedicines;
   final DateTime now;
   final double horizontalPadding;
   final VoidCallback onAccount;
@@ -431,7 +240,7 @@ class _TodayHeader extends StatelessWidget {
     final String detail;
     if (total == 0) {
       headline = 'Nothing scheduled';
-      detail = 'Add a medicine to get started.';
+      detail = hasMedicines ? 'No doses are due today.' : 'Add a medicine to get started.';
     } else if (taken == total) {
       headline = 'All done for today';
       detail = 'Great job taking every dose.';
@@ -439,10 +248,11 @@ class _TodayHeader extends StatelessWidget {
       headline = '$taken of $total ${total == 1 ? 'dose' : 'doses'} taken';
       detail = next != null
           ? 'Next: ${next.medication.name} at ${DateFormat.jm().format(next.log.scheduledAt)}'
-          : '$missedCount missed — take them if your doctor allows.';
+          : '$missedCount missed. Ask your doctor before taking a late dose.';
     }
 
     return BrandHeaderBackground(
+      part: DayPart.of(now),
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -459,7 +269,7 @@ class _TodayHeader extends StatelessWidget {
                         Text(
                           DateFormat('EEEE, d MMMM').format(now),
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.8),
+                            color: Colors.white.withValues(alpha: 0.9),
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -510,9 +320,9 @@ class _TodayHeader extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
+                  color: AppTheme.onBrandGlass,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
                 ),
                 child: Row(
                   children: [
@@ -760,7 +570,7 @@ class _TodaySkeletonState extends State<_TodaySkeleton> with SingleTickerProvide
                       Container(
                         height: 112,
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.14),
+                          color: AppTheme.onBrandGlass,
                           borderRadius: BorderRadius.circular(24),
                         ),
                       ),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,9 +6,18 @@ import '../auth/auth_providers.dart';
 import '../medications/domain/dose_log.dart';
 import '../medications/medication_providers.dart';
 import 'data/reminder_service.dart';
+import 'data/voice_reminder_scheduler.dart';
+import 'domain/voice_message.dart';
+
+final voiceReminderSchedulerProvider = Provider<VoiceReminderScheduler>(
+  (ref) => const VoiceReminderScheduler(),
+);
 
 final reminderServiceProvider = Provider<ReminderService>(
-  (ref) => ReminderService(FlutterLocalNotificationsPlugin()),
+  (ref) => ReminderService(
+    FlutterLocalNotificationsPlugin(),
+    ref.watch(voiceReminderSchedulerProvider),
+  ),
 );
 
 /// Keeps scheduled reminders in step with the data. It re-plans whenever
@@ -40,3 +50,34 @@ final remindersEnabledProvider = FutureProvider<bool>(
 final remindersOnTimeProvider = FutureProvider<bool>(
   (ref) => ref.watch(reminderServiceProvider).canRingOnTime(),
 );
+
+/// Whether and in which language Medi speaks (set in the account sheet).
+final voiceSettingsProvider =
+    AsyncNotifierProvider<VoiceSettingsNotifier, VoiceSettings>(VoiceSettingsNotifier.new);
+
+class VoiceSettingsNotifier extends AsyncNotifier<VoiceSettings> {
+  VoiceReminderScheduler get _scheduler => ref.read(voiceReminderSchedulerProvider);
+
+  @override
+  Future<VoiceSettings> build() => ref.watch(voiceReminderSchedulerProvider).settings();
+
+  Future<void> setEnabled(bool enabled) =>
+      _save((s) => s.copyWith(enabled: enabled), () => _scheduler.setEnabled(enabled));
+
+  Future<void> setLanguage(VoiceLanguage language) =>
+      _save((s) => s.copyWith(language: language), () => _scheduler.setLanguage(language));
+
+  /// Shows the choice at once, and takes it back if it could not be saved.
+  Future<void> _save(VoiceSettings Function(VoiceSettings) change, Future<void> Function() save) async {
+    final before = state;
+    final current = before.valueOrNull;
+    if (current == null) return; // still loading
+    state = AsyncData(change(current));
+    try {
+      await save();
+    } catch (e, st) {
+      debugPrint('Reminders: could not change voice reminders: $e\n$st');
+      state = before;
+    }
+  }
+}
